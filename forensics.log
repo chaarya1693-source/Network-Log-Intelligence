@@ -309,3 +309,66 @@ WARNING 2026-11-10 12:47:20,276 normalizer normalize_timestamp: cannot parse 'in
 WARNING 2026-11-10 12:47:20,276 normalizer normalize_timestamp: cannot parse '' — preserving integrity, not fabricating
 WARNING 2026-11-10 12:47:20,295 validator validate_event: missing required field 'event_timestamp'
 WARNING 2026-11-10 12:47:20,297 validator validate_event: missing required field 'collector_name'
+WARNING 2026-11-13 09:19:54,108 log Not Found: /favicon.ico
+WARNING 2026-11-13 09:19:54,111 log "GET /favicon.ico HTTP/1.1" 404 5303
+WARNING 2026-11-13 09:20:31,905 log Not Found: /api/collectors/start/
+WARNING 2026-11-13 09:20:31,909 log "POST /api/collectors/start/ HTTP/1.1" 404 47
+WARNING 2026-11-13 09:20:36,076 log Not Found: /api/collectors/start/
+WARNING 2026-11-13 09:20:36,079 log "POST /api/collectors/start/ HTTP/1.1" 404 48
+WARNING 2026-11-13 09:20:37,869 log Not Found: /api/collectors/start/
+WARNING 2026-11-13 09:20:37,874 log "POST /api/collectors/start/ HTTP/1.1" 404 51
+WARNING 2026-11-13 09:20:42,338 log Not Found: /api/collectors/stop/
+WARNING 2026-11-13 09:20:42,341 log "POST /api/collectors/stop/ HTTP/1.1" 404 48
+INFO 2026-11-13 09:43:01,070 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmp2sww4ybx\test_data\watched_downloads
+INFO 2026-11-13 09:43:01,070 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmp2sww4ybx\test_data\watched_downloads
+INFO 2026-11-13 09:43:01,190 file_collector FileCollector: recorded apk_file_observed for harmless.apk
+INFO 2026-11-13 09:43:01,491 network_collector NetworkCollector: initialized (TShark: Offline DPKT/Scapy Mode)
+INFO 2026-11-13 09:43:01,493 network_collector NetworkCollector: importing D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:43:01,870 network_collector NetworkCollector: stored 5 packet events from D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:43:01,877 network_collector NetworkCollector: D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap already processed (hash match)
+INFO 2026-11-13 09:43:02,021 usb_collector USBCollector: win32evtlog available
+WARNING 2026-11-13 09:43:02,067 file_collector SHA-256 failed for non_existent_file_xyz_123.tmp: [Errno 2] No such file or directory: 'non_existent_file_xyz_123.tmp'
+INFO 2026-11-13 09:43:02,186 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmpsl_ff20q\test_data\watched_downloads
+INFO 2026-11-13 09:43:02,187 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmpsl_ff20q\test_data\watched_downloads
+WARNING 2026-11-13 09:43:02,197 network_collector dpkt: cannot read D:\Aarya\Unnamed Project\test_data\network_samples\sample_empty.pcap: invalid pcapng header
+WARNING 2026-11-13 09:43:02,202 network_collector dpkt: error during packet reading in D:\Aarya\Unnamed Project\test_data\network_samples\sample_malformed.pcap: got 8, 16 needed at least
+WARNING 2026-11-13 09:43:02,210 normalizer normalize_timestamp: cannot parse 'invalid-date-string-123' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:43:02,211 normalizer normalize_timestamp: cannot parse '' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:43:02,234 validator validate_event: missing required field 'event_timestamp'
+WARNING 2026-11-13 09:43:02,237 validator validate_event: missing required field 'collector_name'
+INFO 2026-11-13 09:44:35,323 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmprdz7l_kh\test_data\watched_downloads
+INFO 2026-11-13 09:44:35,324 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmprdz7l_kh\test_data\watched_downloads
+INFO 2026-11-13 09:44:35,437 file_collector FileCollector: recorded apk_file_observed for harmless.apk
+INFO 2026-11-13 09:44:35,686 network_collector NetworkCollector: initialized (TShark: Offline DPKT/Scapy Mode)
+INFO 2026-11-13 09:44:35,687 network_collector NetworkCollector: importing D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:44:35,873 network_collector NetworkCollector: stored 5 packet events from D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:44:35,881 network_collector NetworkCollector: D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap already processed (hash match)
+INFO 2026-11-13 09:44:35,959 usb_collector USBCollector: win32evtlog available
+WARNING 2026-11-13 09:44:35,998 file_collector SHA-256 failed for non_existent_file_xyz_123.tmp: [Errno 2] No such file or directory: 'non_existent_file_xyz_123.tmp'
+INFO 2026-11-13 09:44:36,117 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmp5qp2es6z\test_data\watched_downloads
+INFO 2026-11-13 09:44:36,118 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmp5qp2es6z\test_data\watched_downloads
+WARNING 2026-11-13 09:44:36,136 network_collector dpkt: cannot read D:\Aarya\Unnamed Project\test_data\network_samples\sample_empty.pcap: invalid pcapng header
+WARNING 2026-11-13 09:44:36,145 network_collector dpkt: error during packet reading in D:\Aarya\Unnamed Project\test_data\network_samples\sample_malformed.pcap: got 8, 16 needed at least
+WARNING 2026-11-13 09:44:36,161 normalizer normalize_timestamp: cannot parse 'invalid-date-string-123' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:44:36,162 normalizer normalize_timestamp: cannot parse '' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:44:36,194 validator validate_event: missing required field 'event_timestamp'
+WARNING 2026-11-13 09:44:36,198 validator validate_event: missing required field 'collector_name'
+WARNING 2026-11-13 09:47:50,011 log Not Found: /favicon.ico
+WARNING 2026-11-13 09:47:50,015 log "GET /favicon.ico HTTP/1.1" 404 5560
+INFO 2026-11-13 09:50:55,166 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmpbg_tebi1\test_data\watched_downloads
+INFO 2026-11-13 09:50:55,166 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmpbg_tebi1\test_data\watched_downloads
+INFO 2026-11-13 09:50:55,341 file_collector FileCollector: recorded apk_file_observed for harmless.apk
+INFO 2026-11-13 09:50:55,573 network_collector NetworkCollector: initialized (TShark: Offline DPKT/Scapy Mode)
+INFO 2026-11-13 09:50:55,575 network_collector NetworkCollector: importing D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:50:55,815 network_collector NetworkCollector: stored 5 packet events from D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap
+INFO 2026-11-13 09:50:55,822 network_collector NetworkCollector: D:\Aarya\Unnamed Project\test_data\network_samples\sample_traffic.pcap already processed (hash match)
+INFO 2026-11-13 09:50:55,925 usb_collector USBCollector: win32evtlog available
+WARNING 2026-11-13 09:50:55,988 file_collector SHA-256 failed for non_existent_file_xyz_123.tmp: [Errno 2] No such file or directory: 'non_existent_file_xyz_123.tmp'
+INFO 2026-11-13 09:50:56,114 file_collector FileCollector: created watch directory C:\Users\AASTHA\AppData\Local\Temp\tmp6mq7oiyh\test_data\watched_downloads
+INFO 2026-11-13 09:50:56,114 file_collector FileCollector: watching C:\Users\AASTHA\AppData\Local\Temp\tmp6mq7oiyh\test_data\watched_downloads
+WARNING 2026-11-13 09:50:56,139 network_collector dpkt: cannot read D:\Aarya\Unnamed Project\test_data\network_samples\sample_empty.pcap: invalid pcapng header
+WARNING 2026-11-13 09:50:56,148 network_collector dpkt: error during packet reading in D:\Aarya\Unnamed Project\test_data\network_samples\sample_malformed.pcap: got 8, 16 needed at least
+WARNING 2026-11-13 09:50:56,164 normalizer normalize_timestamp: cannot parse 'invalid-date-string-123' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:50:56,165 normalizer normalize_timestamp: cannot parse '' — preserving integrity, not fabricating
+WARNING 2026-11-13 09:50:56,196 validator validate_event: missing required field 'event_timestamp'
+WARNING 2026-11-13 09:50:56,199 validator validate_event: missing required field 'collector_name'
