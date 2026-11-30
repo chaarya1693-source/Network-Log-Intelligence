@@ -32,14 +32,30 @@ class EvidenceRepository:
         )
 
     @staticmethod
-    def verify_integrity(evidence_id: str) -> dict:
-        """Recompute SHA-256 and compare with stored hash."""
-        from database_app.models import EvidenceFile
+    def verify_integrity(evidence_id: str, actor: str = 'repository') -> dict:
+        """
+        Recompute SHA-256 and compare with stored hash, logging CustodyEntry and HashRecord.
+        Delegates to evidence.vault.verify() when vault_path is populated; falls back to
+        ev.file_path for legacy/unvaulted records.
+        """
+        from database_app.models import CustodyEntry, EvidenceFile, HashRecord
         from django.utils import timezone as dj_tz
         try:
             ev = EvidenceFile.objects.get(evidence_id=evidence_id)
         except EvidenceFile.DoesNotExist:
             return {'verified': False, 'error': 'Evidence record not found'}
+
+        if ev.vault_path:
+            from evidence.vault import verify
+            res = verify(ev, actor=actor)
+            return {
+                'verified': res['verified'],
+                'stored_hash': res['expected_hash'],
+                'computed_hash': res['vault_hash'],
+                'file_path': ev.vault_path,
+                'detail': res['detail'],
+            }
+
         try:
             h = hashlib.sha256()
             with open(ev.file_path, 'rb') as f:
@@ -50,6 +66,22 @@ class EvidenceRepository:
             ev.is_verified = match
             ev.verification_timestamp = dj_tz.now()
             ev.save(update_fields=['is_verified', 'verification_timestamp'])
+
+            HashRecord.objects.create(
+                evidence=ev,
+                algorithm='sha256',
+                value=computed,
+                result='match' if match else 'mismatch',
+                target='source',
+            )
+            CustodyEntry.objects.create(
+                evidence=ev,
+                actor=actor,
+                action='verified',
+                detail='Legacy file_path verified OK' if match else 'Legacy file_path hash mismatch',
+                hash_at_time=computed,
+                result='ok' if match else 'hash_mismatch',
+            )
             return {
                 'verified': match,
                 'stored_hash': ev.sha256_hash,

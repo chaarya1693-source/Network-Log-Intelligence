@@ -1,5 +1,5 @@
 """
-processing/validator.py — Validates normalized event dicts.
+processing/validator.py -- Validates normalized event dicts.
 Returns validation_status: 'valid', 'invalid', 'warning', 'pending'.
 """
 import logging
@@ -10,13 +10,15 @@ logger = logging.getLogger('collectors')
 
 REQUIRED_FIELDS = ['event_timestamp', 'event_type', 'source', 'collector_name']
 VALID_EVENT_TYPES = {
-    'usb_connected', 'usb_disconnected', 'file_created', 'file_modified',
-    'file_moved', 'file_download_observed', 'apk_file_observed',
-    'apk_installed', 'network_packet', 'android_package_observed',
+    'usb_connected', 'usb_disconnected',
+    'file_created', 'file_modified', 'file_moved', 'file_download_observed',
+    'apk_file_observed', 'apk_installed', 'apk_uninstalled', 'app_updated',
+    'network_packet', 'network_flow',
+    'android_package_observed',
 }
 
-MAX_FUTURE_SECONDS = 300  # Allow 5 minutes future drift
-MAX_PAST_DAYS = 365 * 5   # 5 years back is suspicious but not invalid
+MAX_FUTURE_SECONDS = 300   # Allow 5 minutes future drift
+MAX_PAST_DAYS = 365 * 5    # 5 years back is suspicious but not invalid
 
 
 def validate_event(normalized: dict) -> str:

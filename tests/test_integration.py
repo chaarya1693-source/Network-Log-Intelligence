@@ -163,8 +163,10 @@ def test_dashboard_views_http_status():
 
 
 @pytest.mark.django_db
-def test_api_endpoints_http_status():
-    """Test REST API endpoints return HTTP 200 and application/json."""
+def test_api_endpoints_http_status(settings):
+    """Test REST API endpoints enforce auth when DEBUG=False and return 200 with valid token."""
+    settings.DEBUG = False
+    settings.FORENSICS_API_TOKEN = "test-secret-token"
     client = Client()
     endpoints = [
         "/api/stats/",
@@ -173,7 +175,10 @@ def test_api_endpoints_http_status():
         "/api/collectors/",
     ]
     for ep in endpoints:
-        response = client.get(ep)
+        unauth = client.get(ep)
+        assert unauth.status_code == 401
+
+        response = client.get(ep, HTTP_AUTHORIZATION="Bearer test-secret-token")
         assert response.status_code == 200
         assert response["Content-Type"] == "application/json"
         data = response.json()

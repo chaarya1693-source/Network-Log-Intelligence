@@ -173,11 +173,8 @@ class USBCollector(BaseCollector):
         except Exception:
             pass
 
-        from database_app.models import Device, Event
-        from processing.deduplicator import is_duplicate
-
-        if is_duplicate(source_record_id, self.name):
-            return
+        from database_app.models import Device
+        from forensics_core.ingest import ingest_event
 
         try:
             device, _ = Device.objects.get_or_create(
@@ -189,15 +186,12 @@ class USBCollector(BaseCollector):
                     'description': description,
                 }
             )
-            # Update last_seen
             device.last_seen = event_timestamp
             device.save(update_fields=['last_seen'])
         except Exception:
             device = None
 
         try:
-            from processing.normalizer import normalize_event
-            from processing.validator import validate_event
             raw = {
                 'event_timestamp': event_timestamp,
                 'event_type': event_type,
@@ -205,21 +199,13 @@ class USBCollector(BaseCollector):
                 'description': description,
                 'source_record_id': source_record_id,
                 'collector_name': self.name,
+                'device_id': device_id,
+                'vendor_id': vendor_id,
+                'product_id': product_id,
                 'metadata': metadata,
             }
-            normalized = normalize_event(raw)
-            validation_status = validate_event(normalized)
-            Event.objects.create(
-                event_timestamp=normalized['event_timestamp'],
-                event_type=normalized['event_type'],
-                source=normalized['source'],
-                device=device,
-                description=normalized['description'],
-                source_record_id=source_record_id,
-                collector_name=self.name,
-                validation_status=validation_status,
-                metadata=normalized['metadata'],
-            )
-            self._increment_events()
+            _, created = ingest_event(raw, device=device)
+            if created:
+                self._increment_events()
         except Exception as exc:
             self.report_error(f"Failed to store event: {exc}", exc)

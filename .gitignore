@@ -11,6 +11,7 @@ db.sqlite3
 # Evidence working directory
 evidence/processed/
 evidence/original_logs/
+evidence/manifests/*.json
 test_data/watched_downloads/
 
 # Testing & Coverage

@@ -83,9 +83,9 @@ if (Test-Path $studioPath) {
 }
 
 $adbCandidatePaths = @(
-    "C:\Users\AASTHA\AppData\Local\Android\Sdk\platform-tools\adb.exe",
+    $env:ADB_PATH,
     "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-)
+) | Where-Object { $_ }
 $adbPath = $adbCandidatePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $adbPath) {
     $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
@@ -96,7 +96,7 @@ if ($adbPath) {
     $adbVer = & $adbPath version | Select-Object -First 1
     Write-Host "    ADB Version:    $adbVer" -ForegroundColor Green
 } else {
-    Write-Host "    ADB:            Configured at C:\Users\AASTHA\AppData\Local\Android\Sdk\platform-tools\adb.exe" -ForegroundColor Yellow
+    Write-Host "    ADB:            Not found (set ADB_PATH in .env or add to PATH)" -ForegroundColor Yellow
 }
 
 # Windows USB Event Channels

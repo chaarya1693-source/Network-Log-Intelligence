@@ -1,21 +1,50 @@
 """
 forensics_core/settings.py
-Django settings for HPC-Accelerated AI-Enhanced Digital Forensics System — Stage 1
+Django settings for HPC-Accelerated AI-Enhanced Digital Forensics System -- Stage 1
+
+Environment variables (all read from .env or shell):
+  DJANGO_SECRET_KEY       Required in production (DEBUG=False), falls back to insecure dev key
+  DJANGO_DEBUG            'True' or 'False' (default: True)
+  DJANGO_ALLOWED_HOSTS    Comma-separated hostnames (default: localhost,127.0.0.1)
+  PROJECT_TIMEZONE        Django TIME_ZONE (default: Asia/Kolkata)
+  FORENSICS_API_TOKEN     Bearer token for API authentication (optional in DEBUG)
 """
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env file
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'forensics-dev-secret-key-change-in-production-9x7k2p')
+# ---------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------
+_fallback_key = 'forensics-dev-secret-key-change-in-production-do-not-use'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _fallback_key)
 
-DEBUG = os.environ.get('DEBUG', 'True') == 'True'
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').strip().lower() in ('1', 'true', 'yes')
 
-ALLOWED_HOSTS = ['*', 'localhost', '127.0.0.1', '10.0.2.2']
+# Fail hard in production if SECRET_KEY was not set
+if not DEBUG and SECRET_KEY == _fallback_key:
+    raise RuntimeError(
+        'DJANGO_SECRET_KEY environment variable must be set when DJANGO_DEBUG is False'
+    )
 
+_allowed_hosts_env = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_env.split(',') if h.strip()]
+# Always allow loopback for health checks
+if '127.0.0.1' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('127.0.0.1')
+if 'localhost' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('localhost')
+
+# API token auth (simple bearer; set in .env)
+FORENSICS_API_TOKEN: str = os.environ.get('FORENSICS_API_TOKEN', '')
+
+# ---------------------------------------------------------------------------
+# Application definition
+# ---------------------------------------------------------------------------
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -26,6 +55,7 @@ INSTALLED_APPS = [
     # Project apps
     'database_app',
     'api_app',
+    'dashboard',
 ]
 
 MIDDLEWARE = [
@@ -58,7 +88,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'forensics_core.wsgi.application'
 
-# Database — SQLite on Drive D (C: nearly full)
+# ---------------------------------------------------------------------------
+# Database -- SQLite (keep until concrete need forces otherwise)
+# ---------------------------------------------------------------------------
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
@@ -66,7 +98,18 @@ DATABASES = {
     }
 }
 
-# Password validation
+# ---------------------------------------------------------------------------
+# Network import path restriction
+# ---------------------------------------------------------------------------
+# Only files inside this directory may be imported via /api/network/import/
+FORENSICS_IMPORT_DIR: str = os.environ.get(
+    'FORENSICS_IMPORT_DIR',
+    str(BASE_DIR / 'test_data' / 'network_samples'),
+)
+
+# ---------------------------------------------------------------------------
+# Auth password validators
+# ---------------------------------------------------------------------------
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
@@ -74,23 +117,31 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
+# ---------------------------------------------------------------------------
 # Internationalization
+# ---------------------------------------------------------------------------
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'Asia/Kolkata'
+TIME_ZONE = os.environ.get('PROJECT_TIMEZONE', 'Asia/Kolkata')
 USE_I18N = True
 USE_TZ = True
 
+# ---------------------------------------------------------------------------
 # Static files
+# ---------------------------------------------------------------------------
 STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'dashboard' / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# ---------------------------------------------------------------------------
 # Pagination
+# ---------------------------------------------------------------------------
 EVENTS_PER_PAGE = 25
 
+# ---------------------------------------------------------------------------
 # Logging
+# ---------------------------------------------------------------------------
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

@@ -1,26 +1,82 @@
 """
-api_app/views.py — JSON API views for Expo Go GUI client.
-All endpoints return application/json. No DRF required.
+api_app/views.py -- JSON API views for Expo Go GUI client and dashboard.
+All endpoints return application/json.
+
+Authentication
+--------------
+  - If FORENSICS_API_TOKEN is set in settings: bearer token required on all endpoints.
+    Header: Authorization: Bearer <token>
+  - If token is empty and DEBUG=True: unauthenticated access allowed (dev mode only).
+  - Mutating endpoints (start/stop/import) always require a valid token in production.
+
+Path restriction
+----------------
+  /api/network/import/ only accepts files inside FORENSICS_IMPORT_DIR.
 """
+from __future__ import annotations
+
 import json
 import logging
+import os
 from datetime import datetime
+from pathlib import Path
 
+from django.conf import settings
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 logger = logging.getLogger('collectors')
 
-# Shared collector registry — populated by main.py
-_collector_registry = {}
+
+# ---------------------------------------------------------------------------
+# Auth helper
+# ---------------------------------------------------------------------------
+
+def _check_token(request) -> bool:
+    """
+    Return True if the request is authenticated.
+    - Accepts 'Authorization: Bearer <token>' header.
+    - Also accepts 'X-API-Token: <token>' header (legacy).
+    - In DEBUG mode with no token configured, always returns True.
+    """
+    token = getattr(settings, 'FORENSICS_API_TOKEN', '')
+    if not token:
+        # No token configured
+        if settings.DEBUG:
+            return True  # Allow in debug
+        # In production without a configured token, deny all mutating actions
+        return False
+
+    auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+    if auth_header.startswith('Bearer '):
+        return auth_header[7:] == token
+    # Legacy header
+    return request.META.get('HTTP_X_API_TOKEN', '') == token
 
 
-def set_collector_registry(registry: dict):
-    """Called by main.py to inject running collectors."""
-    global _collector_registry
-    _collector_registry = registry
+def _require_auth(request):
+    """Return a 401 JsonResponse if not authenticated, else None."""
+    if not _check_token(request):
+        return JsonResponse({'error': 'Authentication required'}, status=401)
+    return None
 
+
+# ---------------------------------------------------------------------------
+# Shared collector registry (lazy singleton from collector_manager)
+# ---------------------------------------------------------------------------
+
+def _get_registry() -> dict:
+    """Return the live collector registry from the shared manager."""
+    try:
+        from collectors.collector_manager import get_registry
+        return get_registry()
+    except Exception:
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# Serializers
+# ---------------------------------------------------------------------------
 
 def _serialize_event(ev) -> dict:
     return {
@@ -50,11 +106,20 @@ def _serialize_evidence(ev) -> dict:
         'is_verified': ev.is_verified,
         'collector_name': ev.collector_name,
         'source_description': ev.source_description,
+        'vault_path': ev.vault_path,
     }
 
 
+# ---------------------------------------------------------------------------
+# Read endpoints (authenticated in production)
+# ---------------------------------------------------------------------------
+
 def stats_view(request):
-    """GET /api/stats/ — overview counts for all event types."""
+    """GET /api/stats/ -- overview counts for all event types."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     from database_app.models import Event, EvidenceFile, CollectorRun
     from django.db.models import Count
 
@@ -66,12 +131,16 @@ def stats_view(request):
         'total_evidence': EvidenceFile.objects.count(),
         'total_runs': CollectorRun.objects.count(),
         'by_type': counts,
-        'active_collectors': list(_collector_registry.keys()),
+        'active_collectors': list(_get_registry().keys()),
     })
 
 
 def events_view(request):
-    """GET /api/events/?type=&start=&end=&search=&page= — paginated event list."""
+    """GET /api/events/?type=&start=&end=&search=&page= -- paginated event list."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     from database_app.models import Event
 
     event_type = request.GET.get('type', '')
@@ -111,18 +180,25 @@ def events_view(request):
 
 
 def evidence_view(request):
-    """GET /api/evidence/ — list all evidence files."""
+    """GET /api/evidence/ -- list all evidence files."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     from database_app.models import EvidenceFile
     evidence = EvidenceFile.objects.all().order_by('-acquisition_timestamp')[:100]
     return JsonResponse({'results': [_serialize_evidence(e) for e in evidence]})
 
 
 def collectors_view(request):
-    """GET /api/collectors/ — collector statuses from registry + DB run history."""
+    """GET /api/collectors/ -- collector statuses from registry + DB run history."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     from database_app.models import CollectorRun
-    statuses = {}
-    for name, collector in _collector_registry.items():
-        statuses[name] = collector.get_status()
+    registry = _get_registry()
+    statuses = {name: c.get_status() for name, c in registry.items()}
 
     runs = CollectorRun.objects.order_by('-start_time')[:10]
     recent_runs = [
@@ -140,48 +216,68 @@ def collectors_view(request):
     return JsonResponse({'statuses': statuses, 'recent_runs': recent_runs})
 
 
-@csrf_exempt
+# ---------------------------------------------------------------------------
+# Write endpoints -- always require auth token
+# ---------------------------------------------------------------------------
+
 @require_http_methods(['POST'])
 def collector_start_view(request):
-    """POST /api/collectors/start/ {name: 'FileCollector'} — start a collector."""
+    """POST /api/collectors/start/ {name: 'FileCollector'} -- start a collector."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     try:
         body = json.loads(request.body)
         name = body.get('name', '')
     except Exception:
         return JsonResponse({'error': 'Invalid JSON'}, status=400)
 
-    collector = _collector_registry.get(name)
+    registry = _get_registry()
+    collector = registry.get(name)
     if not collector:
-        return JsonResponse({'error': f'Collector {name!r} not found'}, status=404)
+        return JsonResponse({'error': f'Collector {name!r} not found in registry'}, status=404)
     if collector.is_running:
         return JsonResponse({'message': f'{name} is already running'})
     collector.start()
     return JsonResponse({'message': f'{name} started'})
 
 
-@csrf_exempt
 @require_http_methods(['POST'])
 def collector_stop_view(request):
-    """POST /api/collectors/stop/ {name: 'FileCollector'} — stop a collector."""
+    """POST /api/collectors/stop/ {name: 'FileCollector'} -- stop a collector."""
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     try:
         body = json.loads(request.body)
         name = body.get('name', '')
     except Exception:
         return JsonResponse({'error': 'Invalid JSON'}, status=400)
 
-    collector = _collector_registry.get(name)
+    registry = _get_registry()
+    collector = registry.get(name)
     if not collector:
-        return JsonResponse({'error': f'Collector {name!r} not found'}, status=404)
+        return JsonResponse({'error': f'Collector {name!r} not found in registry'}, status=404)
     if not collector.is_running:
         return JsonResponse({'message': f'{name} is not running'})
     collector.stop()
     return JsonResponse({'message': f'{name} stopped'})
 
 
-@csrf_exempt
 @require_http_methods(['POST'])
 def network_import_view(request):
-    """POST /api/network/import/ {filepath: '...'} — import PCAP file."""
+    """
+    POST /api/network/import/ {filepath: '...'} -- import PCAP file.
+
+    Security: filepath must resolve to a path inside FORENSICS_IMPORT_DIR.
+    No absolute paths outside the import directory are accepted.
+    """
+    auth_err = _require_auth(request)
+    if auth_err:
+        return auth_err
+
     try:
         body = json.loads(request.body)
         filepath = body.get('filepath', '')
@@ -191,8 +287,26 @@ def network_import_view(request):
     if not filepath:
         return JsonResponse({'error': 'filepath required'}, status=400)
 
+    # Resolve and validate path is inside the configured import directory
+    import_dir = Path(getattr(settings, 'FORENSICS_IMPORT_DIR',
+                              Path(settings.BASE_DIR) / 'test_data' / 'network_samples')).resolve()
+    try:
+        resolved = Path(filepath).resolve()
+        resolved.relative_to(import_dir)  # Raises ValueError if outside
+    except ValueError:
+        logger.warning(
+            f"network_import_view: rejected path outside import dir: {filepath!r}"
+        )
+        return JsonResponse(
+            {'error': f'filepath must be inside the configured import directory'},
+            status=400,
+        )
+
+    if not resolved.exists():
+        return JsonResponse({'error': f'File not found: {resolved}'}, status=404)
+
     from collectors.network_collector import NetworkCollector
-    config = {'project_root': 'D:/Aarya/Unnamed Project'}
+    config = {'project_root': str(settings.BASE_DIR)}
     nc = NetworkCollector(config)
-    count = nc.import_pcap(filepath)
-    return JsonResponse({'message': f'Imported {count} events from {filepath}', 'count': count})
+    count = nc.import_pcap(str(resolved))
+    return JsonResponse({'message': f'Imported {count} records from {resolved.name}', 'count': count})

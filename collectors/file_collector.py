@@ -1,10 +1,21 @@
 """
-collectors/file_collector.py — Watches test_data/watched_downloads/ for file activity.
+collectors/file_collector.py -- Watches test_data/watched_downloads/ for file activity.
 Uses watchdog for filesystem event detection.
+
+Improvements in this version:
+  - Magic-byte file type detection (PDF, APK/ZIP, ELF, PE, generic ZIP)
+  - Extension/signature mismatch logged as a warning
+  - PDF events (pdf_observed event type alias -> file_download_observed with subtype)
+  - xattr origin metadata on Linux (user.xdg.origin.url / user.xdg.referrer.url)
+    or Zone.Identifier ADS on Windows (best-effort, never fails hard)
+  - Every stable file acquired into the evidence vault
+  - Hash deduplication: reuses existing EvidenceFile, still creates a new Event
+  - Uses centralized ingest_event() service
 """
 import hashlib
 import logging
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +30,15 @@ logger = logging.getLogger('collectors')
 
 TEMP_EXTENSIONS = {'.crdownload', '.part', '.tmp', '.download', '.partial'}
 APK_EXTENSION = '.apk'
+PDF_EXTENSION = '.pdf'
+
+# Magic byte signatures (offset, bytes)
+_MAGIC = {
+    b'%PDF': 'pdf',
+    b'PK\x03\x04': 'zip',   # ZIP / APK / EPUB
+    b'\x7fELF': 'elf',
+    b'MZ': 'pe',             # Windows PE
+}
 
 
 def compute_sha256(filepath: str) -> Optional[str]:
@@ -29,8 +49,8 @@ def compute_sha256(filepath: str) -> Optional[str]:
             for chunk in iter(lambda: f.read(65536), b''):
                 h.update(chunk)
         return h.hexdigest()
-    except Exception as e:
-        logger.warning(f"SHA-256 failed for {filepath}: {e}")
+    except Exception as exc:
+        logger.warning(f"SHA-256 failed for {filepath}: {exc}")
         return None
 
 
@@ -52,11 +72,113 @@ def wait_for_stability(filepath: str, wait_secs: float = 2.0, max_wait: float = 
             stable_count = 0
         prev_size = size
         time.sleep(wait_secs / 2)
-    return True  # Accept after timeout
+    return True
+
+
+def detect_file_type(filepath: str) -> dict:
+    """
+    Detect file type using magic bytes.
+    Returns dict with keys:
+      detected_type: 'pdf' | 'apk' | 'zip' | 'elf' | 'pe' | 'unknown'
+      signature_match: True/False
+      extension: lowercased extension
+      mismatch: True if extension doesn't match detected type
+      mismatch_detail: human-readable description of the mismatch
+    """
+    path = Path(filepath)
+    ext = path.suffix.lower()
+    detected = 'unknown'
+    signature_match = False
+
+    try:
+        with open(filepath, 'rb') as f:
+            header = f.read(512)
+        for magic, type_name in _MAGIC.items():
+            if header.startswith(magic):
+                detected = type_name
+                signature_match = True
+                break
+        # Distinguish APK (ZIP + AndroidManifest.xml) from plain ZIP
+        if detected == 'zip':
+            # Minimal check: look for AndroidManifest in the first 4 KB
+            try:
+                with open(filepath, 'rb') as f:
+                    chunk = f.read(4096)
+                if b'AndroidManifest' in chunk or b'classes.dex' in chunk:
+                    detected = 'apk'
+            except Exception:
+                pass
+    except Exception as exc:
+        logger.warning(f"detect_file_type: cannot read {filepath}: {exc}")
+
+    # Extension vs magic mapping
+    ext_expected = {
+        '.pdf': 'pdf', '.apk': 'apk', '.zip': 'zip',
+        '.elf': 'elf', '.exe': 'pe', '.dll': 'pe',
+    }
+    expected_from_ext = ext_expected.get(ext, '')
+    mismatch = bool(expected_from_ext and detected != 'unknown' and detected != expected_from_ext)
+    mismatch_detail = ''
+    if mismatch:
+        mismatch_detail = (
+            f"Extension {ext!r} suggests {expected_from_ext!r} "
+            f"but magic bytes indicate {detected!r}"
+        )
+
+    return {
+        'detected_type': detected,
+        'signature_match': signature_match,
+        'extension': ext,
+        'mismatch': mismatch,
+        'mismatch_detail': mismatch_detail,
+    }
+
+
+def get_origin_metadata(filepath: str) -> dict:
+    """
+    Attempt to retrieve download-origin metadata.
+
+    Windows: Zone.Identifier ADS (NTFS alternate data stream).
+    Linux:   user.xdg.origin.url / user.xdg.referrer.url xattrs.
+    Returns dict (may be empty if unavailable).
+    """
+    result = {}
+    try:
+        if sys.platform == 'win32':
+            ads_path = filepath + ':Zone.Identifier'
+            if os.path.exists(ads_path):
+                with open(ads_path, 'r', encoding='utf-8', errors='replace') as f:
+                    for line in f:
+                        line = line.strip()
+                        if '=' in line:
+                            k, _, v = line.partition('=')
+                            result[f'zone_{k.strip()}'] = v.strip()
+        else:
+            # Linux xattrs
+            try:
+                import xattr  # type: ignore[import]
+                x = xattr.xattr(filepath)
+                for attr_name in ('user.xdg.origin.url', 'user.xdg.referrer.url'):
+                    try:
+                        result[attr_name] = x[attr_name].decode('utf-8', errors='replace')
+                    except (KeyError, Exception):
+                        pass
+            except ImportError:
+                # xattr not available; try os.getxattr (Linux only)
+                if hasattr(os, 'getxattr'):
+                    for attr_name in ('user.xdg.origin.url', 'user.xdg.referrer.url'):
+                        try:
+                            val = os.getxattr(filepath, attr_name)
+                            result[attr_name] = val.decode('utf-8', errors='replace')
+                        except (OSError, AttributeError):
+                            pass
+    except Exception as exc:
+        logger.debug(f"get_origin_metadata: {filepath}: {exc}")
+    return result
 
 
 class _ForensicEventHandler(FileSystemEventHandler):
-    """Watchdog event handler — dispatches events to the FileCollector."""
+    """Watchdog event handler -- dispatches events to the FileCollector."""
 
     def __init__(self, collector: 'FileCollector'):
         super().__init__()
@@ -78,7 +200,7 @@ class _ForensicEventHandler(FileSystemEventHandler):
 class FileCollector(BaseCollector):
     """
     Monitors test_data/watched_downloads/ for file system events.
-    Records SHA-256, metadata, and creates EvidenceFile records.
+    Records SHA-256, metadata, and acquires files into the evidence vault.
     Never executes downloaded files.
     """
 
@@ -88,7 +210,7 @@ class FileCollector(BaseCollector):
         self._watch_dir = project_root / 'test_data' / 'watched_downloads'
         self._stability_wait = config.get('stability_wait_seconds', 2.0)
         self._observer: Optional[Observer] = None
-        self._processed: set = set()  # Track processed paths to deduplicate
+        self._processed: set = set()
 
     @property
     def name(self) -> str:
@@ -99,8 +221,8 @@ class FileCollector(BaseCollector):
             try:
                 self._watch_dir.mkdir(parents=True, exist_ok=True)
                 logger.info(f"{self.name}: created watch directory {self._watch_dir}")
-            except Exception as e:
-                self.report_error(f"Cannot create watch directory: {e}", e)
+            except Exception as exc:
+                self.report_error(f"Cannot create watch directory: {exc}", exc)
                 return False
         logger.info(f"{self.name}: watching {self._watch_dir}")
         return True
@@ -139,26 +261,38 @@ class FileCollector(BaseCollector):
         # Wait for file to stabilize
         wait_for_stability(filepath, self._stability_wait)
 
-        # Avoid reprocessing same path within seconds
+        # Avoid reprocessing same path within seconds (in-process dedup)
         key = f"{event_type}:{filepath}"
         if key in self._processed:
             return
         self._processed.add(key)
-        # Expire cache after 100 entries
         if len(self._processed) > 100:
             self._processed = set(list(self._processed)[-50:])
 
-        # Compute SHA-256
-        sha256 = compute_sha256(filepath)
+        # Magic-byte detection
+        type_info = detect_file_type(filepath)
 
-        # Determine specific event type
-        if suffix == APK_EXTENSION:
+        # Warn on extension/signature mismatch
+        if type_info['mismatch']:
+            logger.warning(
+                f"{self.name}: TYPE MISMATCH for {path.name}: {type_info['mismatch_detail']}"
+            )
+
+        # Determine event type
+        detected = type_info['detected_type']
+        if detected == 'apk' or suffix == APK_EXTENSION:
             final_event_type = 'apk_file_observed'
+        elif detected == 'pdf' or suffix == PDF_EXTENSION:
+            final_event_type = 'file_download_observed'  # PDFs are file downloads
         elif event_type == 'file_created':
             final_event_type = 'file_download_observed'
         else:
             final_event_type = event_type
 
+        # Compute hash
+        sha256 = compute_sha256(filepath)
+
+        # File metadata
         try:
             stat = path.stat()
             file_size = stat.st_size
@@ -166,6 +300,9 @@ class FileCollector(BaseCollector):
         except Exception:
             file_size = 0
             mtime = datetime.now(timezone.utc)
+
+        # Origin metadata
+        origin = get_origin_metadata(filepath)
 
         self._store_event(
             event_type=final_event_type,
@@ -176,9 +313,12 @@ class FileCollector(BaseCollector):
             sha256=sha256,
             mtime=mtime,
             src_path=src_path,
+            type_info=type_info,
+            origin=origin,
         )
 
-    def _store_event(self, event_type, filepath, filename, extension, file_size, sha256, mtime, src_path=None):
+    def _store_event(self, event_type, filepath, filename, extension, file_size,
+                     sha256, mtime, src_path=None, type_info=None, origin=None):
         """Persist event and evidence record to DB."""
         import django
         import os as _os
@@ -188,71 +328,92 @@ class FileCollector(BaseCollector):
         except Exception:
             pass
 
-        from django.utils import timezone as dj_tz
-        from database_app.models import Event, EvidenceFile
-        from processing.deduplicator import is_duplicate_hash
+        from forensics_core.ingest import ingest_event
+        from processing.deduplicator import find_duplicate_evidence
 
-        # Deduplicate by SHA-256
-        if sha256 and is_duplicate_hash(sha256):
-            logger.debug(f"{self.name}: skipping duplicate file {filename} (hash match)")
-            return
+        # Evidence vault: reuse existing EvidenceFile if hash matches,
+        # but always create a new Event so the observation isn't lost.
+        evidence = None
+        if sha256:
+            existing_evidence = find_duplicate_evidence(sha256)
+            if existing_evidence:
+                evidence = existing_evidence
+                logger.debug(
+                    f"{self.name}: reusing evidence {evidence.evidence_id} for {filename}"
+                )
+            else:
+                # Acquire into vault
+                try:
+                    from evidence.vault import acquire
+                    evidence = acquire(
+                        source_path=filepath,
+                        collector_name=self.name,
+                        source_description=f"Monitored folder: {self._watch_dir}",
+                        evidence_type='apk' if extension == APK_EXTENSION else (
+                            'pdf' if extension == PDF_EXTENSION else 'file'
+                        ),
+                        actor=self.name,
+                    )
+                except Exception as exc:
+                    logger.warning(f"{self.name}: vault acquire failed for {filename}: {exc}")
+                    # Create minimal EvidenceFile as fallback
+                    try:
+                        from django.utils import timezone as dj_tz
+                        from database_app.models import EvidenceFile
+                        evidence = EvidenceFile.objects.create(
+                            original_filename=filename,
+                            file_path=filepath,
+                            evidence_type='apk' if extension == APK_EXTENSION else 'file',
+                            sha256_hash=sha256 or '',
+                            file_size=file_size,
+                            acquisition_timestamp=dj_tz.now(),
+                            source_description=f"Monitored folder: {self._watch_dir}",
+                            acquisition_method='watchdog_observer',
+                            collector_name=self.name,
+                        )
+                    except Exception as exc2:
+                        logger.warning(f"{self.name}: EvidenceFile create failed: {exc2}")
 
         source_record_id = f"file:{sha256 or filepath}"
 
+        device = None
         try:
-            # Create evidence record
-            evidence = EvidenceFile.objects.create(
-                original_filename=filename,
-                file_path=filepath,
-                evidence_type='apk' if extension == APK_EXTENSION else 'file',
-                sha256_hash=sha256 or '',
-                file_size=file_size,
-                acquisition_timestamp=dj_tz.now(),
-                source_description=f"Monitored folder: {self._watch_dir}",
-                acquisition_method='watchdog_observer',
-                collector_name=self.name,
-                metadata={
-                    'extension': extension,
-                    'mtime': mtime.isoformat(),
-                    'src_path': src_path,
-                },
+            import socket
+            from database_app.models import Device
+            hostname = socket.gethostname()
+            device, _ = Device.objects.get_or_create(
+                device_id=f"host:{hostname}",
+                defaults={'device_type': 'host', 'description': f"Local host {hostname}"},
             )
-        except Exception as e:
-            logger.warning(f"{self.name}: EvidenceFile create failed: {e}")
-            evidence = None
+        except Exception:
+            device = None
+
+        raw = {
+            'event_timestamp': mtime,
+            'event_type': event_type,
+            'source': f"watchdog:{self._watch_dir}",
+            'description': f"{event_type}: {filename} ({file_size} bytes)",
+            'source_record_id': source_record_id,
+            'collector_name': self.name,
+            'metadata': {
+                'filename': filename,
+                'extension': extension,
+                'file_size': file_size,
+                'sha256': sha256,
+                'src_path': src_path,
+                'detected_type': (type_info or {}).get('detected_type', 'unknown'),
+                'type_mismatch': (type_info or {}).get('mismatch', False),
+                'type_mismatch_detail': (type_info or {}).get('mismatch_detail', ''),
+                'origin': origin or {},
+            },
+        }
 
         try:
-            from processing.normalizer import normalize_event
-            from processing.validator import validate_event
-            raw = {
-                'event_timestamp': mtime,
-                'event_type': event_type,
-                'source': f"watchdog:{self._watch_dir}",
-                'description': f"{event_type}: {filename} ({file_size} bytes)",
-                'source_record_id': source_record_id,
-                'collector_name': self.name,
-                'metadata': {
-                    'filename': filename,
-                    'extension': extension,
-                    'file_size': file_size,
-                    'sha256': sha256,
-                    'src_path': src_path,
-                },
-            }
-            normalized = normalize_event(raw)
-            validation_status = validate_event(normalized)
-            Event.objects.create(
-                event_timestamp=normalized['event_timestamp'],
-                event_type=normalized['event_type'],
-                source=normalized['source'],
-                description=normalized['description'],
-                source_record_id=source_record_id,
-                collector_name=self.name,
-                validation_status=validation_status,
-                evidence=evidence,
-                metadata=normalized['metadata'],
-            )
-            self._increment_events()
-            logger.info(f"{self.name}: recorded {event_type} for {filename}")
+            event, created = ingest_event(raw, evidence=evidence, device=device)
+            if created:
+                self._increment_events()
+                logger.info(f"{self.name}: recorded {event_type} for {filename}")
+            else:
+                logger.debug(f"{self.name}: burst duplicate for {filename}, not re-recorded")
         except Exception as exc:
             self.report_error(f"Failed to store file event: {exc}", exc)

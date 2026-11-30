@@ -27,11 +27,18 @@ def test_normalize_valid_iso_timestamp():
 
 
 def test_normalize_naive_datetime():
-    """Test naive datetime object gets converted to UTC-aware datetime."""
+    """Test naive datetime defaults to Asia/Kolkata (+05:30) and converts to UTC."""
     naive = datetime(2026, 11, 10, 10, 30, 0)
     aware = normalize_timestamp(naive)
     assert aware.tzinfo == timezone.utc
-    assert aware.hour == 10
+    assert aware.hour == 5
+    assert aware.minute == 0
+
+    # Explicit assume_local=False treats naive as UTC
+    aware_utc = normalize_timestamp(naive, assume_local=False)
+    assert aware_utc.tzinfo == timezone.utc
+    assert aware_utc.hour == 10
+    assert aware_utc.minute == 30
 
 
 def test_normalize_timestamp_no_fabrication():

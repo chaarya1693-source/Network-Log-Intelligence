@@ -31,9 +31,9 @@
   </div>
   <div class="col-6 col-md-3">
     <div class="stat-card p-3 h-100">
-      <div class="text-muted small mb-1"><i class="bi bi-wifi me-1"></i>Network Packets</div>
-      <div class="metric-value metric-orange">{{ counts.network_packet|default:0 }}</div>
-      <div class="text-muted" style="font-size:0.75rem;">From PCAP imports</div>
+      <div class="text-muted small mb-1"><i class="bi bi-wifi me-1"></i>Network Events</div>
+      <div class="metric-value metric-orange">{{ counts.network_total|default:0 }}</div>
+      <div class="text-muted" style="font-size:0.75rem;">Flows &amp; packets from PCAPs</div>
     </div>
   </div>
   <div class="col-6 col-md-3">
@@ -71,6 +71,16 @@
     <div class="stat-card p-3 h-100">
       <div class="text-muted small mb-1"><i class="bi bi-activity me-1"></i>Collector Runs</div>
       <div class="metric-value" style="color:#F59E0B;">{{ collector_runs|length }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- 24h Events Chart -->
+<div class="row g-3 mb-4">
+  <div class="col-12">
+    <div class="stat-card p-3">
+      <h6 class="mb-3" style="color:#00D4FF;"><i class="bi bi-bar-chart-line me-2"></i>Events in Last 24 Hours</h6>
+      <div style="height:220px;"><canvas id="events24hChart"></canvas></div>
     </div>
   </div>
 </div>
@@ -132,4 +142,36 @@
     </div>
   </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const ctx = document.getElementById('events24hChart');
+  if (!ctx || typeof Chart === 'undefined') return;
+  const labels = {{ chart_labels_json|safe }};
+  const data = {{ chart_data_json|safe }};
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Events / hour',
+        data: data,
+        backgroundColor: 'rgba(0, 212, 255, 0.45)',
+        borderColor: '#00D4FF',
+        borderWidth: 1,
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#8B9CC8', maxRotation: 0 } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: '#8B9CC8' }, grid: { color: 'rgba(255,255,255,0.08)' } }
+      }
+    }
+  });
+});
+</script>
 {% endblock %}

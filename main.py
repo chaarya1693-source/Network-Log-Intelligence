@@ -1,19 +1,20 @@
 """
-main.py — Orchestrator for HPC-Accelerated AI-Enhanced Digital Forensics System Stage 1.
+main.py -- Orchestrator for HPC-Accelerated AI-Enhanced Digital Forensics System Stage 1.
 Starts collectors and Django dev server together.
 
 Usage:
-    .venv\Scripts\python.exe main.py [--collectors usb,file,network,android] [--port 8000]
+    .venv\\Scripts\\python.exe main.py [--collectors usb,file,network,android] [--port 8000]
+
+NOTE: Binds to 127.0.0.1 (loopback only). Use --host 0.0.0.0 only on an explicitly
+      isolated lab network.
 """
 import argparse
 import os
 import sys
 import signal
-import threading
 import time
 import logging
 
-# Set up Django before importing anything Django-related
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'forensics_core.settings')
 
 import django
@@ -34,64 +35,27 @@ def load_config() -> dict:
     try:
         with open(config_path, 'r') as f:
             return yaml.safe_load(f) or {}
-    except Exception as e:
-        logger.warning(f"Could not load config: {e} — using defaults")
+    except Exception as exc:
+        logger.warning(f"Could not load config: {exc} -- using defaults")
         return {}
 
 
 def start_collectors(names: list, config: dict) -> dict:
-    """Initialize and start selected collectors. Returns registry dict."""
-    registry = {}
+    """
+    Initialize and start selected collectors via the shared collector_manager.
+    Returns the registry dict.
+    """
+    from collectors.collector_manager import build_default_registry
 
-    if 'usb' in names:
-        try:
-            from collectors.usb_collector import USBCollector
-            c = USBCollector(config)
-            registry['USBCollector'] = c
-            logger.info("USBCollector registered")
-        except Exception as e:
-            logger.error(f"USBCollector init failed: {e}")
+    # Inject enabled list from CLI into config
+    merged = {**config, 'enabled_collectors': names, 'project_root': os.path.dirname(__file__)}
+    registry = build_default_registry(merged)
 
-    if 'file' in names:
-        try:
-            from collectors.file_collector import FileCollector
-            c = FileCollector({**config, 'project_root': os.path.dirname(__file__)})
-            registry['FileCollector'] = c
-            logger.info("FileCollector registered")
-        except Exception as e:
-            logger.error(f"FileCollector init failed: {e}")
-
-    if 'network' in names:
-        try:
-            from collectors.network_collector import NetworkCollector
-            c = NetworkCollector({**config, 'project_root': os.path.dirname(__file__)})
-            registry['NetworkCollector'] = c
-            logger.info("NetworkCollector registered")
-        except Exception as e:
-            logger.error(f"NetworkCollector init failed: {e}")
-
-    if 'android' in names:
-        try:
-            from collectors.android_collector import AndroidCollector
-            c = AndroidCollector(config)
-            registry['AndroidCollector'] = c
-            logger.info("AndroidCollector registered")
-        except Exception as e:
-            logger.error(f"AndroidCollector init failed: {e}")
-
-    # Inject registry into API views
-    try:
-        from api_app.views import set_collector_registry
-        set_collector_registry(registry)
-    except Exception as e:
-        logger.warning(f"Could not set collector registry in API: {e}")
-
-    # Start all registered collectors
     for name, collector in registry.items():
         try:
             collector.start()
-        except Exception as e:
-            logger.error(f"Failed to start {name}: {e}")
+        except Exception as exc:
+            logger.error(f"Failed to start {name}: {exc}")
 
     return registry
 
@@ -104,43 +68,47 @@ def stop_all(registry: dict):
             if collector.is_running:
                 collector.stop()
                 logger.info(f"{name} stopped")
-        except Exception as e:
-            logger.error(f"Error stopping {name}: {e}")
+        except Exception as exc:
+            logger.error(f"Error stopping {name}: {exc}")
 
 
-def run_django_server(port: int = 8000):
+def run_django_server(host: str = '127.0.0.1', port: int = 8000):
     """Start Django development server in this thread (blocking)."""
     from django.core.management import call_command
-    logger.info(f"Starting Django server at http://127.0.0.1:{port}/")
+    logger.info(f"Starting Django server at http://{host}:{port}/")
     try:
-        call_command('runserver', f'0.0.0.0:{port}', '--noreload')
+        call_command('runserver', f'{host}:{port}', '--noreload')
     except KeyboardInterrupt:
         pass
 
 
 def main():
     parser = argparse.ArgumentParser(description='ForensicsOS Stage 1 Orchestrator')
-    parser.add_argument('--collectors', default='file', help='Comma-separated: usb,file,network,android')
+    parser.add_argument('--collectors', default='file',
+                        help='Comma-separated: usb,file,network,android')
     parser.add_argument('--port', type=int, default=8000, help='Django server port (default: 8000)')
-    parser.add_argument('--no-server', action='store_true', help='Skip Django server (collectors only)')
+    parser.add_argument('--host', default='127.0.0.1',
+                        help='Bind address (default: 127.0.0.1). '
+                             'Use 0.0.0.0 only on an isolated lab network.')
+    parser.add_argument('--no-server', action='store_true', help='Skip Django server')
     args = parser.parse_args()
 
     collector_names = [c.strip().lower() for c in args.collectors.split(',')]
     config = load_config()
 
-    logger.info(f"=== ForensicsOS Stage 1 Starting ===")
+    logger.info("=== ForensicsOS Stage 1 Starting ===")
     logger.info(f"Collectors: {collector_names}")
-    logger.info(f"Dashboard: http://127.0.0.1:{args.port}/")
-    logger.info(f"API:       http://127.0.0.1:{args.port}/api/")
+    logger.info(f"Dashboard: http://{args.host}:{args.port}/")
+    logger.info(f"API:       http://{args.host}:{args.port}/api/")
 
     registry = start_collectors(collector_names, config)
     logger.info(f"Started {len(registry)} collector(s)")
 
-    # Handle Ctrl+C
     def shutdown(signum, frame):
         logger.info("Received shutdown signal")
         stop_all(registry)
         sys.exit(0)
+
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
@@ -150,12 +118,15 @@ def main():
             while True:
                 time.sleep(10)
                 for name, c in registry.items():
-                    logger.info(f"  {name}: events={c.total_events}, errors={c.total_errors}, running={c.is_running}")
+                    logger.info(
+                        f"  {name}: events={c.total_events}, "
+                        f"errors={c.total_errors}, running={c.is_running}"
+                    )
         except KeyboardInterrupt:
             stop_all(registry)
     else:
         try:
-            run_django_server(args.port)
+            run_django_server(args.host, args.port)
         finally:
             stop_all(registry)
 

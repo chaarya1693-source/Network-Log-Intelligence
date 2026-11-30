@@ -16,7 +16,8 @@ logger = logging.getLogger('collectors')
 EVENT_TYPES = [
     'usb_connected', 'usb_disconnected', 'file_created', 'file_modified',
     'file_moved', 'file_download_observed', 'apk_file_observed',
-    'apk_installed', 'network_packet', 'android_package_observed',
+    'apk_installed', 'apk_uninstalled', 'app_updated',
+    'network_packet', 'network_flow', 'android_package_observed',
 ]
 
 
@@ -32,19 +33,26 @@ def _get_event_counts():
     counts['file_total'] = (
         counts.get('file_created', 0) +
         counts.get('file_modified', 0) +
+        counts.get('file_moved', 0) +
         counts.get('file_download_observed', 0)
     )
     counts['android_total'] = (
         counts.get('android_package_observed', 0) +
-        counts.get('apk_installed', 0)
+        counts.get('apk_installed', 0) +
+        counts.get('apk_uninstalled', 0) +
+        counts.get('app_updated', 0)
     )
+    counts['network_total'] = counts.get('network_packet', 0) + counts.get('network_flow', 0)
     return counts
 
 
 def overview(request):
     """/ — Overview dashboard with summary statistics."""
+    import json
+    from datetime import timedelta
     from database_app.models import Event, EvidenceFile, CollectorRun
     from django.db.models import Count
+    from django.db.models.functions import TruncHour
     from django.utils import timezone
 
     counts = _get_event_counts()
@@ -53,9 +61,28 @@ def overview(request):
     total_evidence = EvidenceFile.objects.count()
     collector_runs = CollectorRun.objects.order_by('-start_time')[:5]
 
-    # Last 24h events by hour for chart
+    # Last 24h events by hour for chart (TruncHour is portable across SQLite & PostgreSQL)
+    now = timezone.now()
+    since = (now - timedelta(hours=23)).replace(minute=0, second=0, microsecond=0)
+    hourly_qs = (
+        Event.objects.filter(event_timestamp__gte=since)
+        .annotate(hour=TruncHour('event_timestamp'))
+        .values('hour')
+        .annotate(c=Count('id'))
+        .order_by('hour')
+    )
+    hourly_map = {
+        row['hour'].replace(tzinfo=None).strftime('%Y-%m-%d %H:00'): row['c']
+        for row in hourly_qs
+        if row['hour'] is not None
+    }
     chart_labels = []
     chart_data = []
+    for i in range(24):
+        bucket = since + timedelta(hours=i)
+        key = bucket.replace(tzinfo=None).strftime('%Y-%m-%d %H:00')
+        chart_labels.append(bucket.astimezone(timezone.get_current_timezone()).strftime('%H:00'))
+        chart_data.append(hourly_map.get(key, 0))
 
     return render(request, 'dashboard/overview.html', {
         'counts': counts,
@@ -64,17 +91,22 @@ def overview(request):
         'total_evidence': total_evidence,
         'collector_runs': collector_runs,
         'event_types': EVENT_TYPES,
+        'chart_labels_json': json.dumps(chart_labels),
+        'chart_data_json': json.dumps(chart_data),
         'page': 'overview',
+        'page_name': 'overview',
     })
 
 
 def network_activity(request):
-    """/network/ — Network packet events, filterable table."""
+    """/network/ — Network packet and flow events, filterable table."""
     from database_app.models import Event
     page = max(1, int(request.GET.get('page', 1)))
     per_page = 25
     search = request.GET.get('search', '')
-    qs = Event.objects.filter(event_type='network_packet').select_related('evidence').order_by('-event_timestamp')
+    qs = Event.objects.filter(
+        event_type__in=['network_packet', 'network_flow']
+    ).select_related('evidence').order_by('-event_timestamp')
     if search:
         qs = qs.filter(description__icontains=search)
     total = qs.count()
@@ -135,7 +167,7 @@ def android_activity(request):
     from database_app.models import Event
     page = max(1, int(request.GET.get('page', 1)))
     per_page = 25
-    android_types = ['android_package_observed', 'apk_installed']
+    android_types = ['android_package_observed', 'apk_installed', 'apk_uninstalled', 'app_updated']
     qs = Event.objects.filter(event_type__in=android_types).select_related('device').order_by('-event_timestamp')
     total = qs.count()
     offset = (page - 1) * per_page
