@@ -1,10 +1,14 @@
 """
-collectors/usb_collector.py — Windows USB/PnP event collector using win32evtlog.
-Monitors Microsoft-Windows-Kernel-PnP/Device Management channel.
+collectors/usb_collector.py -- Windows USB/PnP event collector using win32evtlog.
+Monitors Microsoft-Windows-Kernel-PnP/Device Management channel via EvtSubscribe.
+
+STATUS: UNVERIFIED on real Windows USB hardware (tested via mocked unit tests only).
+For Linux environments, use collectors/usb_collector_linux.py (LinuxUSBCollector).
 """
 import logging
 import re
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -60,16 +64,88 @@ class USBCollector(BaseCollector):
             return False
 
     def _collect_loop(self):
-        """Poll the PnP event channel every N seconds for new USB events."""
+        """
+        Subscribe to Microsoft-Windows-Kernel-PnP/Device Management via EvtSubscribe.
+        Falls back to polling _read_new_events if EvtSubscribe is unavailable.
+        """
         import win32evtlog
-        import win32con
 
+        if hasattr(win32evtlog, 'EvtSubscribe'):
+            query = '*[System[(EventID=400 or EventID=410 or EventID=420 or EventID=430 or EventID=440)]]'
+            def _on_event(action, context, event_handle):
+                if action == win32evtlog.EvtSubscribeActionDeliver:
+                    try:
+                        xml_str = win32evtlog.EvtRender(event_handle, win32evtlog.EvtRenderEventXml)
+                        self._process_evt_xml(xml_str)
+                    except Exception as exc:
+                        self.report_error(f"EvtRender error: {exc}", exc)
+                return 0
+
+            try:
+                sub = win32evtlog.EvtSubscribe(
+                    self.CHANNEL,
+                    win32evtlog.EvtSubscribeToFutureEvents,
+                    None,
+                    _on_event,
+                    None,
+                    query,
+                )
+                try:
+                    while self._running:
+                        time.sleep(self._poll_interval)
+                finally:
+                    win32evtlog.EvtClose(sub)
+                return
+            except Exception as exc:
+                logger.warning(f"{self.name}: EvtSubscribe failed ({exc}); falling back to poll")
+
+        import win32con
         while self._running:
             try:
                 self._read_new_events(win32evtlog, win32con)
             except Exception as exc:
                 self.report_error(f"Error reading event log: {exc}", exc)
             time.sleep(self._poll_interval)
+
+    def _process_evt_xml(self, xml_str: str):
+        """Parse Windows Event Log XML from EvtRender and store USB event."""
+        root = ET.fromstring(xml_str)
+        ns = {'e': 'http://schemas.microsoft.com/win/2004/08/events/event'}
+        sys_el = root.find('e:System', ns)
+        event_id = int(sys_el.findtext('e:EventID', default='0', namespaces=ns))
+        record_id = sys_el.findtext('e:EventRecordID', default='0', namespaces=ns)
+        computer = sys_el.findtext('e:Computer', default='localhost', namespaces=ns)
+        provider_el = sys_el.find('e:Provider', ns)
+        source_name = provider_el.attrib.get('Name', 'Kernel-PnP') if provider_el is not None else 'Kernel-PnP'
+        time_el = sys_el.find('e:TimeCreated', ns)
+        ts_str = time_el.attrib.get('SystemTime', '') if time_el is not None else ''
+        try:
+            ts = datetime.fromisoformat(ts_str.replace('Z', '+00:00'))
+        except Exception:
+            ts = datetime.now(timezone.utc)
+
+        data_items = [el.text for el in root.findall('.//e:EventData/e:Data', ns) if el.text]
+        hw_ids = [s for s in data_items if 'VID_' in s.upper()]
+        vid, pid = _extract_vid_pid(hw_ids[0]) if hw_ids else ('', '')
+        device_id_str = hw_ids[0][:256] if hw_ids else f"USB_{source_name}_{record_id}"
+        if event_id in USB_DISCONNECT_IDS:
+            evt_type = 'usb_disconnected'
+        elif event_id in USB_CONNECT_IDS or event_id in USB_INSTALL_IDS:
+            evt_type = 'usb_connected'
+        else:
+            return
+
+        self._store_event(
+            event_timestamp=ts,
+            event_type=evt_type,
+            source=f"{computer}/{source_name}",
+            device_id=device_id_str,
+            vendor_id=vid,
+            product_id=pid,
+            description=' | '.join(data_items)[:500],
+            source_record_id=f"{source_name}#{record_id}",
+            metadata={'event_id': event_id, 'record_number': record_id, 'raw_data': data_items[:10]},
+        )
 
     def _read_new_events(self, win32evtlog, win32con):
         """Read new events from PnP channel since last check."""

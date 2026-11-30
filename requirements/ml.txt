@@ -1,0 +1,8 @@
+-r base.txt
+numpy>=1.26.0
+pandas>=2.2.0
+scikit-learn>=1.5.0
+matplotlib>=3.9.0
+mlflow>=2.16.0
+torch>=2.4.0
+shap>=0.46.0

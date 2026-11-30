@@ -75,12 +75,8 @@ def build_default_registry(config: dict) -> Dict[str, object]:
 
     if 'usb' in enabled:
         try:
-            if sys.platform == 'win32':
-                from collectors.usb_collector import USBCollector
-                c = USBCollector(config)
-            else:
-                from collectors.usb_collector_linux import LinuxUSBCollector
-                c = LinuxUSBCollector(config)
+            from collectors.usb_collector_factory import create_usb_collector
+            c = create_usb_collector(config)
             register(c)
         except Exception as exc:
             logger.error(f"collector_manager: USBCollector init failed: {exc}")

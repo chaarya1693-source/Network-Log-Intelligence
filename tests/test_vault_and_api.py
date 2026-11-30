@@ -156,3 +156,4 @@ def test_api_network_import_path_restriction(settings, tmp_path):
         HTTP_AUTHORIZATION="Bearer tok",
     )
     assert r_missing.status_code == 404
+

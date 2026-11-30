@@ -37,21 +37,41 @@ _SAFE_INTERFACES = {'lo', 'lo0', 'loopback', 'any'}
 
 def get_tshark_path(configured_path: Optional[str] = None) -> Optional[str]:
     """Dynamically discover TShark binary from config, environment, PATH, or standard install dirs."""
-    if configured_path and os.path.exists(configured_path):
-        return configured_path
+    if configured_path and Path(configured_path).exists():
+        return str(configured_path)
     env_path = os.environ.get('TSHARK_PATH')
-    if env_path and os.path.exists(env_path):
+    if env_path and Path(env_path).exists():
         return env_path
     import shutil
     which_path = shutil.which('tshark')
     if which_path:
         return which_path
-    for candidate in [
-        r'C:\Program Files\Wireshark\tshark.exe',
-        r'C:\Program Files (x86)\Wireshark\tshark.exe',
-    ]:
-        if os.path.exists(candidate):
-            return candidate
+    candidates = [
+        Path('/usr/bin/tshark'),
+        Path('/usr/local/bin/tshark'),
+        Path(r'C:\Program Files\Wireshark\tshark.exe'),
+        Path(r'C:\Program Files (x86)\Wireshark\tshark.exe'),
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def get_dumpcap_path(configured_path: Optional[str] = None) -> Optional[str]:
+    """Dynamically discover dumpcap binary (preferred for unprivileged Linux capture)."""
+    if configured_path and Path(configured_path).exists():
+        return str(configured_path)
+    env_path = os.environ.get('DUMPCAP_PATH')
+    if env_path and Path(env_path).exists():
+        return env_path
+    import shutil
+    which_path = shutil.which('dumpcap')
+    if which_path:
+        return which_path
+    for candidate in (Path('/usr/bin/dumpcap'), Path('/usr/local/bin/dumpcap')):
+        if candidate.exists():
+            return str(candidate)
     return None
 
 

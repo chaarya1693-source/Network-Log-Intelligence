@@ -101,3 +101,29 @@ def test_usb_collector_store_event():
     assert event is not None
     assert event.event_type == "usb_connected"
     assert event.device == device
+
+
+@pytest.mark.django_db
+def test_usb_collector_process_evt_xml():
+    """Test EvtRender XML parsing path for Windows EvtSubscribe events."""
+    collector = USBCollector({"usb_poll_interval_seconds": 1})
+    xml = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+      <System>
+        <Provider Name="Microsoft-Windows-Kernel-PnP"/>
+        <EventID>400</EventID>
+        <EventRecordID>777</EventRecordID>
+        <TimeCreated SystemTime="2026-11-30T09:00:00.000000Z"/>
+        <Computer>LAB-HOST</Computer>
+      </System>
+      <EventData>
+        <Data Name="DeviceInstanceId">USB\\VID_0951&amp;PID_1666\\ Kingston01</Data>
+      </EventData>
+    </Event>"""
+    collector._process_evt_xml(xml)
+
+    from database_app.models import Device, Event
+    ev = Event.objects.filter(source_record_id="Microsoft-Windows-Kernel-PnP#777").first()
+    assert ev is not None
+    assert ev.event_type == "usb_connected"
+    dev = Device.objects.filter(vendor_id="0951", product_id="1666").first()
+    assert dev is not None

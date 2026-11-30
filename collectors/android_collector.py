@@ -37,20 +37,36 @@ _RE_SIGNING_KEY = re.compile(r'SHA-256 digest:\s*([0-9a-fA-F:]+)')
 
 def get_adb_path(configured_path: Optional[str] = None) -> str:
     """Discover ADB binary dynamically via configuration, environment, PATH, or SDK defaults."""
-    if configured_path and os.path.exists(configured_path):
-        return configured_path
+    from pathlib import Path
+    if configured_path and Path(configured_path).exists():
+        return str(configured_path)
     env_path = os.environ.get('ADB_PATH')
-    if env_path and os.path.exists(env_path):
+    if env_path and Path(env_path).exists():
         return env_path
+    sdk_path = os.environ.get('ANDROID_SDK_PATH')
+    if sdk_path:
+        exe = 'adb.exe' if os.name == 'nt' else 'adb'
+        cand = Path(sdk_path) / 'platform-tools' / exe
+        if cand.exists():
+            return str(cand)
     which_path = shutil.which('adb')
     if which_path:
         return which_path
-    # Windows SDK default
-    local_app_data = os.environ.get('LOCALAPPDATA', '')
-    if local_app_data:
-        default_sdk_adb = os.path.join(local_app_data, 'Android', 'Sdk', 'platform-tools', 'adb.exe')
-        if os.path.exists(default_sdk_adb):
-            return default_sdk_adb
+    # Platform-specific SDK defaults
+    if os.name == 'nt':
+        local_app_data = os.environ.get('LOCALAPPDATA', '')
+        if local_app_data:
+            cand = Path(local_app_data) / 'Android' / 'Sdk' / 'platform-tools' / 'adb.exe'
+            if cand.exists():
+                return str(cand)
+    else:
+        for cand in (
+            Path.home() / 'Android' / 'Sdk' / 'platform-tools' / 'adb',
+            Path('/usr/bin/adb'),
+            Path('/usr/local/bin/adb'),
+        ):
+            if cand.exists():
+                return str(cand)
     return configured_path or 'adb'
 
 
