@@ -1,0 +1,2 @@
+# Default development requirements (cross-platform; no Windows-only packages)
+-r requirements/dev.txt

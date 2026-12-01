@@ -1,0 +1,24 @@
+[Unit]
+Description=ForensicsOS Stage 1 Collectors (File, USB, Network, Android)
+After=network.target systemd-udevd.service
+
+[Service]
+Type=simple
+User=forensics
+Group=forensics
+SupplementaryGroups=wireshark plugdev
+WorkingDirectory=/opt/forensics
+EnvironmentFile=/opt/forensics/.env
+ExecStart=/opt/forensics/.venv/bin/python main.py --collectors file,usb,network,android --no-server
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/forensics
+
+[Install]
+WantedBy=multi-user.target

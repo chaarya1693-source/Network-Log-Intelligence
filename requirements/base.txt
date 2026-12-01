@@ -1,0 +1,8 @@
+# Core Stage 1/2 Forensic Framework Dependencies (cross-platform)
+django>=5.1.0,<7.0.0
+watchdog>=5.0.0
+python-dotenv>=1.0.1
+pyyaml>=6.0.2
+dpkt>=1.9.8
+gunicorn>=22.0.0
+whitenoise>=6.7.0

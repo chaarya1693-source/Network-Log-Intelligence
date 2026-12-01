@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 .venv/
 __pycache__/
 *.py[cod]
@@ -6,3 +7,38 @@ data/
 *.zip
 *.joblib
 logs/
+=======
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3
+db.sqlite3
+.env
+*.log
+
+# Evidence working directory
+evidence/processed/
+evidence/original_logs/
+evidence/manifests/*.json
+test_data/watched_downloads/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node & Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+
+# OS & IDE
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+>>>>>>> e1abc6d85147e542a4e244b013e2cd538f1f644b
