@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.py[cod]
+data/
+*.csv
+*.zip
+*.joblib
+logs/
