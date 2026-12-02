@@ -150,23 +150,3 @@ Network-Log-Intelligence/
 ├── pytest.ini                     # Pytest configuration
 └── requirements.txt               # Pinned Python package dependencies
 ```
-
----
-
-## Quickstart
-
-### 1. Install & Verify Dependencies
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install_requirements.ps1
-```
-
-### 2. Run All Automated Tests
-```powershell
-.\.venv\Scripts\python.exe -m pytest
-```
-
-### 3. Launch the Project Orchestrator
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\run_project.ps1 -Port 8000
-```
-Open **`http://127.0.0.1:8000/`** in your browser.
