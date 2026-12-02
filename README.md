@@ -9,7 +9,7 @@ A modular, multi-source digital forensics collection, evidence verification, and
 
 Stage 1 establishes the forensic data ingestion foundation, event normalization pipeline, cryptographic chain-of-custody vault, and multi-source chronological timeline visualization.
 
----
+--- 
 
 ## High-Level Architecture
 
