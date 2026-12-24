@@ -1,0 +1,175 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Overview — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+  <div>
+    <h2 class="mb-1 fw-bold" style="background:linear-gradient(90deg,#00D4FF,#7C3AED);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+      <i class="bi bi-grid-1x2-fill" style="-webkit-text-fill-color:#00D4FF;"></i> Overview
+    </h2>
+    <p class="mb-0 text-muted small">System summary across collectors, network flows &amp; alerts</p>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    <a href="/live-monitor/" class="btn btn-sm btn-outline-info"><i class="bi bi-radar me-1"></i>Live Threat HUD</a>
+    <div class="badge bg-success px-3 py-2" id="status-badge"><i class="bi bi-circle-fill me-1" style="font-size:0.5rem;"></i> Live</div>
+  </div>
+</div>
+
+<!-- Primary KPI Row -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-collection-fill me-1"></i>Total Events</div>
+      <div class="metric-value metric-cyan" id="metric-total-events">{{ total_events|default:0 }}</div>
+      <div class="text-muted small">USB: <span id="metric-usb-total">{{ counts.usb_total|default:0 }}</span> &middot; Files: <span id="metric-file-total">{{ counts.file_total|default:0 }}</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-wifi me-1"></i>Network Events</div>
+      <div class="metric-value metric-orange" id="metric-network-total">{{ counts.network_total|default:0 }}</div>
+      <div class="text-muted small">Flows &amp; packets</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-shield-exclamation me-1"></i>Open Alerts</div>
+      <div class="metric-value" id="metric-open-alerts" style="color:#EC4899;">{{ open_alerts|default:0 }}</div>
+      <div class="text-muted small"><a href="/ai/" class="text-muted text-decoration-none">Review in AI Analysis →</a></div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-shield-lock-fill me-1"></i>Evidence Files</div>
+      <div class="metric-value metric-purple" id="metric-total-evidence">{{ total_evidence|default:0 }}</div>
+      <div class="text-muted small">Chain-of-custody records</div>
+    </div>
+  </div>
+</div>
+
+<!-- 24h Events Chart -->
+<div class="row g-3 mb-4">
+  <div class="col-12">
+    <div class="stat-card p-3">
+      <h6 class="mb-3" style="color:#00D4FF;"><i class="bi bi-bar-chart-line me-2"></i>Events in Last 24 Hours</h6>
+      <div style="height:210px;"><canvas id="events24hChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <!-- Recent Events -->
+  <div class="col-lg-8">
+    <div class="stat-card p-3">
+      <h6 class="mb-3" style="color:#00D4FF;"><i class="bi bi-clock-history me-2"></i>Recent Events</h6>
+      {% if recent_events %}
+      <div class="table-responsive">
+        <table class="table table-sm table-hover forensic-table mb-0">
+          <thead><tr><th>Type</th><th>Source</th><th>Description</th><th>Time (IST)</th></tr></thead>
+          <tbody>
+            {% for ev in recent_events %}
+            <tr>
+              <td><span class="badge badge-{{ ev.event_type }}">{{ ev.event_type|cut:"_"|title }}</span></td>
+              <td><small class="text-muted">{{ ev.source|truncatechars:30 }}</small></td>
+              <td><small>{{ ev.description|truncatechars:50 }}</small></td>
+              <td><small class="text-muted">{{ ev.event_timestamp|date:"H:i:s d/m" }}</small></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="mt-2 text-end"><a href="/timeline/" class="btn btn-sm btn-outline-info">View All →</a></div>
+      {% else %}
+      <div class="empty-state py-4">
+        <i class="bi bi-inbox" style="font-size:3rem;opacity:0.3;"></i>
+        <p class="mt-2 mb-0">No events yet. Start a collector to see data.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Collector Runs -->
+  <div class="col-lg-4">
+    <div class="stat-card p-3">
+      <h6 class="mb-3" style="color:#7C3AED;"><i class="bi bi-activity me-2"></i>Recent Collector Runs</h6>
+      {% if collector_runs %}
+        {% for run in collector_runs %}
+        <div class="d-flex justify-content-between align-items-center mb-2 p-2" style="background:rgba(255,255,255,0.03);border-radius:6px;">
+          <div>
+            <div class="small fw-bold">{{ run.collector_name }}</div>
+            <div style="font-size:0.7rem;color:#8B9CC8;">{{ run.start_time|date:"d/m H:i" }}</div>
+          </div>
+          <div class="text-end">
+            <span class="badge {% if run.status == 'completed' %}bg-success{% elif run.status == 'running' %}bg-warning{% elif run.status == 'failed' %}bg-danger{% else %}bg-secondary{% endif %}">
+              {{ run.status }}
+            </span>
+            <div style="font-size:0.7rem;color:#8B9CC8;">{{ run.event_count }} events</div>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <p class="text-muted text-center py-3">No collector runs yet.</p>
+      {% endif %}
+      <a href="/collectors/" class="btn btn-sm btn-outline-secondary w-100 mt-2">Manage Collectors →</a>
+    </div>
+  </div>
+</div>
+
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+  const ctx = document.getElementById('events24hChart');
+  let chart24h = null;
+  if (ctx && typeof Chart !== 'undefined') {
+    const labels = {{ chart_labels_json|safe }};
+    const data = {{ chart_data_json|safe }};
+    chart24h = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Events / hour',
+          data: data,
+          backgroundColor: 'rgba(0, 212, 255, 0.45)',
+          borderColor: '#00D4FF',
+          borderWidth: 1,
+          borderRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#8B9CC8', maxRotation: 0 } },
+          y: { beginAtZero: true, ticks: { precision: 0, color: '#8B9CC8' }, grid: { color: 'rgba(255,255,255,0.08)' } }
+        }
+      }
+    });
+  }
+  setInterval(function() {
+    fetch('/live-summary/')
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(d) {
+        if (!d) return;
+        const setTxt = function(id, val) {
+          const el = document.getElementById(id);
+          if (el && val !== undefined) el.textContent = val;
+        };
+        setTxt('metric-total-events', d.total_events);
+        setTxt('metric-usb-total', d.counts.usb_total);
+        setTxt('metric-network-total', d.counts.network_total);
+        setTxt('metric-total-evidence', d.total_evidence);
+        setTxt('metric-file-total', d.counts.file_total);
+        setTxt('metric-open-alerts', d.open_alerts || 0);
+        const badge = document.getElementById('status-badge');
+        if (badge) badge.innerHTML = '<i class="bi bi-circle-fill me-1" style="font-size:0.5rem;"></i> Live (' + (d.open_alerts || 0) + ' open alerts)';
+        if (chart24h && Array.isArray(d.chart_labels) && Array.isArray(d.chart_data)) {
+          chart24h.data.labels = d.chart_labels;
+          chart24h.data.datasets[0].data = d.chart_data;
+          chart24h.update('none');
+        }
+      })
+      .catch(function() {});
+  }, 5000);
+});
+</script>
+{% endblock %}

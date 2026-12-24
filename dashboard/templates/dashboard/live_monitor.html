@@ -1,0 +1,17 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Live Threat HUD — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+  <div>
+    <h2 class="mb-1 fw-bold" style="background:linear-gradient(90deg,#00F5D4,#FF2E93);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+      <i class="bi bi-radar me-2" style="-webkit-text-fill-color:#00F5D4;"></i>Live Threat HUD
+    </h2>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/network/" class="btn btn-sm btn-outline-info"><i class="bi bi-wifi me-1"></i> Full Network Logs</a>
+    <a href="/ai/" class="btn btn-sm btn-outline-danger"><i class="bi bi-cpu me-1"></i> AI Review Queue</a>
+  </div>
+</div>
+
+{% include "dashboard/_live_monitor_panels.html" %}
+{% endblock %}

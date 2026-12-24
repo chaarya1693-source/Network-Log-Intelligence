@@ -1,0 +1,43 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ ev.evidence_id }} — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex align-items-center justify-content-between">
+  <div>
+    <h2 class="mb-1 fw-bold" style="color:#00D4FF;"><code>{{ ev.evidence_id }}</code> — {{ ev.original_filename }}</h2>
+    <p class="mb-0 text-muted">Type: {{ ev.evidence_type }} | Size: {{ ev.file_size }} bytes | Verified: {{ ev.is_verified }}</p>
+  </div>
+  <a href="/evidence/verify/{{ ev.evidence_id }}/" class="btn btn-sm btn-outline-success"><i class="bi bi-shield-check me-1"></i>Verify Integrity</a>
+</div>
+
+<div class="stat-card p-3 mb-4">
+  <h6 class="mb-2" style="color:#00D4FF;">Hashes &amp; Vault Paths</h6>
+  <p class="small mb-1"><strong>SHA-256:</strong> <code>{{ ev.sha256_hash }}</code></p>
+  <p class="small mb-1"><strong>Vault Path:</strong> <code>{{ ev.vault_path|default:"(legacy)" }}</code></p>
+  <p class="small mb-0"><strong>Working Path:</strong> <code>{{ ev.working_path|default:"(none)" }}</code></p>
+</div>
+
+<div class="row g-3">
+  <div class="col-12">
+    <div class="stat-card p-3 h-100">
+      <h6 class="mb-3" style="color:#7C3AED;">Chain of Custody ({{ custody|length }})</h6>
+      <table class="table table-sm forensic-table mb-0">
+        <thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Result</th><th>Detail</th></tr></thead>
+        <tbody>
+          {% for c in custody %}
+          <tr>
+            <td><small>{{ c.timestamp|date:"Y-m-d H:i:s" }}</small></td>
+            <td><span class="badge bg-info text-dark">{{ c.action }}</span></td>
+            <td><small>{{ c.actor }}</small></td>
+            <td><small>{{ c.result }}</small></td>
+            <td><small>{{ c.detail|truncatechars:80 }}</small></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-muted">No custody entries yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+

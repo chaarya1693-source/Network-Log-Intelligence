@@ -1,0 +1,103 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Network Activity — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex align-items-center justify-content-between">
+  <div>
+    <h2 class="mb-1 fw-bold" style="color:#06B6D4;"><i class="bi bi-wifi me-2"></i>Network Activity</h2>
+    <p class="mb-0 text-muted">{{ total }} packet event{% if total != 1 %}s{% endif %} from PCAP imports</p>
+  </div>
+  <span class="badge bg-info text-dark" id="network-live-badge">Live polling (5s)</span>
+</div>
+<div class="stat-card p-3 mb-3">
+  <form method="get" class="row g-2">
+    <div class="col-md-4"><input type="text" name="device" class="form-control form-control-sm" value="{{ device_query }}" placeholder="Device MAC or IP (e.g. aa:bb:cc:dd:ee:01 or 192.168.137.10)"></div>
+    <div class="col-md-4"><input type="text" name="search" class="form-control form-control-sm" value="{{ search }}" placeholder="Search IP, protocol, domain, SNI, HTTP host/URI..."></div>
+    <div class="col-md-2"><button type="submit" class="btn btn-sm btn-primary w-100">Search</button></div>
+    <div class="col-md-2"><a href="/network/" class="btn btn-sm btn-outline-secondary w-100">Clear</a></div>
+  </form>
+</div>
+{% if flows %}
+<div class="stat-card p-3 mb-3">
+  <h6 class="mb-2" style="color:#06B6D4;">Aggregated Flows ({{ flows|length }})</h6>
+  <div class="table-responsive">
+    <table class="table table-sm forensic-table mb-0">
+      <thead><tr><th>Device</th><th>Proto</th><th>Src</th><th>Dst</th><th>Fwd (pkts/B)</th><th>Bwd (pkts/B)</th><th>Domains / HTTP</th><th>State</th></tr></thead>
+      <tbody>
+        {% for f in flows %}
+        <tr>
+          <td><small>{% if f.device %}{{ f.device.description|default:f.device.device_id }}<br><span class="text-muted font-monospace">{{ f.device.device_id }}</span>{% else %}—{% endif %}</small></td>
+          <td><span class="badge badge-network_packet">{{ f.protocol }}</span></td>
+          <td><small class="font-monospace">{{ f.src_ip }}:{{ f.src_port|default:"" }} {% if f.src_mac %}({{ f.src_mac }}){% endif %}</small></td>
+          <td><small class="font-monospace">{{ f.dst_ip }}:{{ f.dst_port|default:"" }}</small></td>
+          <td><small>{{ f.packets_fwd }} / {{ f.bytes_fwd }}</small></td>
+          <td><small>{{ f.packets_bwd }} / {{ f.bytes_bwd }}</small></td>
+          <td>
+            <small>
+              {% for d in f.dns_queries %}<span class="badge bg-secondary me-1" title="DNS">{{ d|truncatechars:28 }}</span>{% endfor %}
+              {% for s in f.tls_sni %}<span class="badge bg-info text-dark me-1" title="TLS SNI">{{ s|truncatechars:28 }}</span>{% endfor %}
+              {% for h in f.http_metadata %}
+                <div class="font-monospace text-muted">
+                  {% if h.method %}{{ h.method }} {% endif %}{% if h.host %}{{ h.host }}{% endif %}{{ h.uri|default:""|truncatechars:36 }}{% if h.status_code %} &rarr; {{ h.status_code }}{% endif %}{% if h.body_evidence_id %} <span class="badge bg-warning text-dark">body:{{ h.body_evidence_id }}</span>{% endif %}
+                </div>
+              {% endfor %}
+              {% if not f.dns_queries and not f.tls_sni and not f.http_metadata %}—{% endif %}
+            </small>
+          </td>
+          <td><small>{{ f.state }}</small></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% if events %}
+<div class="table-responsive">
+  <table class="table table-hover forensic-table">
+    <thead><tr><th>Frame</th><th>Protocol</th><th>Src IP:Port</th><th>Dst IP:Port</th><th>Size</th><th>DNS</th><th>Time (IST)</th><th>PCAP</th></tr></thead>
+    <tbody>
+      {% for ev in events %}
+      <tr>
+        <td><small class="font-monospace text-muted">{{ ev.metadata.frame_number|default:"—" }}</small></td>
+        <td><span class="badge badge-network_packet">{{ ev.metadata.protocol|default:"?" }}</span></td>
+        <td><small class="font-monospace">{{ ev.metadata.src_ip|default:"—" }}{% if ev.metadata.src_port %}:{{ ev.metadata.src_port }}{% endif %}</small></td>
+        <td><small class="font-monospace">{{ ev.metadata.dst_ip|default:"—" }}{% if ev.metadata.dst_port %}:{{ ev.metadata.dst_port }}{% endif %}</small></td>
+        <td><small>{{ ev.metadata.packet_length|default:0 }}B</small></td>
+        <td><small class="text-muted">{{ ev.metadata.dns_query|default:"—"|truncatechars:30 }}</small></td>
+        <td><small>{{ ev.event_timestamp|date:"H:i:s d/m" }}</small></td>
+        <td><small class="text-muted">{{ ev.source|truncatechars:20 }}</small></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<nav class="d-flex justify-content-between align-items-center">
+  <small class="text-muted">Page {{ page }} of {{ total_pages }}</small>
+  <ul class="pagination pagination-sm mb-0">
+    {% if page > 1 %}<li class="page-item"><a class="page-link" href="?page={{ page|add:"-1" }}&search={{ search }}">‹</a></li>{% endif %}
+    <li class="page-item active"><a class="page-link" href="#">{{ page }}</a></li>
+    {% if page < total_pages %}<li class="page-item"><a class="page-link" href="?page={{ page|add:"1" }}&search={{ search }}">›</a></li>{% endif %}
+  </ul>
+</nav>
+{% else %}
+<div class="empty-state stat-card py-5">
+  <i class="bi bi-wifi-off" style="font-size:4rem;opacity:0.3;"></i>
+  <h5 class="mt-3">No network events yet</h5>
+  <p class="text-muted">Import a PCAP file via <code>POST /api/network/import/</code> to see packet data.</p>
+</div>
+{% endif %}
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+  setInterval(function() {
+    fetch('/live-summary/')
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(d) {
+        if (!d) return;
+        const badge = document.getElementById('network-live-badge');
+        if (badge) badge.textContent = 'Live: ' + (d.total_flows || 0) + ' flows';
+      })
+      .catch(function() {});
+  }, 5000);
+});
+</script>
+{% endblock %}

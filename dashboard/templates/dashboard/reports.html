@@ -1,0 +1,151 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Reports — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h2 class="mb-1 fw-bold" style="color:#10B981;"><i class="bi bi-file-earmark-bar-graph me-2"></i>Reports</h2>
+    <p class="mb-0 text-muted"><span id="rep-total">{{ total }}</span> total events across all collectors</p>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    <span class="badge bg-dark border border-success px-2 py-2" id="rep-live-badge">
+      <i class="bi bi-circle-fill text-success me-1" style="font-size:0.5rem;"></i> LIVE
+    </span>
+    <a href="/reports/export/" class="btn btn-sm btn-success"><i class="bi bi-download me-1"></i>Export All CSV</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  {% for item in type_stats %}
+  <div class="col-6 col-md-4 col-lg-3">
+    <div class="stat-card p-3 h-100" style="border-top:3px solid {{ item.color }};">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-light">{{ item.label }}</span>
+        <i class="bi {{ item.icon }}" style="color:{{ item.color }};font-size:1.1rem;"></i>
+      </div>
+      <div class="metric-value mb-1" id="rep-count-{{ item.type }}" style="font-size:1.9rem;color:{{ item.color }};">{{ item.count }}</div>
+      <div class="progress mb-2" style="height:5px;background:rgba(255,255,255,0.08);">
+        <div class="progress-bar" id="rep-bar-{{ item.type }}" role="progressbar" style="width:{{ item.pct }}%;background:{{ item.color }};"></div>
+      </div>
+      <div class="d-flex justify-content-between align-items-center">
+        <small class="text-muted" id="rep-pct-{{ item.type }}">{{ item.pct }}%</small>
+        <a href="/reports/export/?type={{ item.type }}" class="btn btn-outline-secondary" style="font-size:0.7rem;padding:2px 8px;">CSV</a>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="stat-card p-4 h-100">
+      <h6 class="mb-3" style="color:#10B981;"><i class="bi bi-bar-chart-fill me-2"></i>Event Type Distribution</h6>
+      <div style="height:260px;"><canvas id="eventsChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="stat-card p-4 h-100">
+      <h6 class="mb-3" style="color:#00D4FF;"><i class="bi bi-graph-up me-2"></i>24-Hour Activity Trend</h6>
+      <div style="height:260px;"><canvas id="trendChart"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+  if (typeof Chart === 'undefined') return;
+  const labels = [{% for item in type_stats %}'{{ item.label }}',{% endfor %}];
+  const keys = [{% for item in type_stats %}'{{ item.type }}',{% endfor %}];
+  const initialData = [{% for item in type_stats %}{{ item.count }},{% endfor %}];
+  const colors = [{% for item in type_stats %}'{{ item.color }}',{% endfor %}];
+
+  const barCtx = document.getElementById('eventsChart');
+  const barChart = barCtx ? new Chart(barCtx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Event Count',
+        data: initialData,
+        backgroundColor: colors,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#8B9CC8', maxRotation: 35 } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: '#8B9CC8' }, grid: { color: 'rgba(255,255,255,0.08)' } }
+      }
+    }
+  }) : null;
+
+  const trendCtx = document.getElementById('trendChart');
+  const trendChart = trendCtx ? new Chart(trendCtx, {
+    type: 'line',
+    data: {
+      labels: {{ chart_labels_json|safe }},
+      datasets: [{
+        label: 'Events / hour',
+        data: {{ chart_data_json|safe }},
+        borderColor: '#00D4FF',
+        backgroundColor: 'rgba(0, 212, 255, 0.16)',
+        borderWidth: 2,
+        fill: true,
+        tension: 0.35,
+        pointRadius: 2,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#8B9CC8', maxTicksLimit: 8 } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: '#8B9CC8' }, grid: { color: 'rgba(255,255,255,0.08)' } }
+      }
+    }
+  }) : null;
+
+  function refreshReports() {
+    fetch('/live-summary/')
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(d) {
+        if (!d || !d.counts) return;
+        const total = Number(d.total_events || 0);
+        const totalEl = document.getElementById('rep-total');
+        if (totalEl) totalEl.textContent = total;
+
+        const nextData = keys.map(function(k) {
+          const val = Number(d.counts[k] || 0);
+          const pct = total > 0 ? Math.min(100, (val / total) * 100) : 0;
+          const cntEl = document.getElementById('rep-count-' + k);
+          const barEl = document.getElementById('rep-bar-' + k);
+          const pctEl = document.getElementById('rep-pct-' + k);
+          if (cntEl) cntEl.textContent = val;
+          if (barEl) barEl.style.width = pct.toFixed(1) + '%';
+          if (pctEl) pctEl.textContent = pct.toFixed(1) + '%';
+          return val;
+        });
+        if (barChart) {
+          barChart.data.datasets[0].data = nextData;
+          barChart.update('none');
+        }
+        if (trendChart && Array.isArray(d.chart_labels) && Array.isArray(d.chart_data)) {
+          trendChart.data.labels = d.chart_labels;
+          trendChart.data.datasets[0].data = d.chart_data;
+          trendChart.update('none');
+        }
+        const badge = document.getElementById('rep-live-badge');
+        if (badge) {
+          badge.innerHTML = '<i class="bi bi-circle-fill text-success me-1" style="font-size:0.5rem;"></i> LIVE · ' + new Date().toLocaleTimeString([], { hour12: false });
+        }
+      })
+      .catch(function() {});
+  }
+  setInterval(refreshReports, 3000);
+});
+</script>
+{% endblock %}

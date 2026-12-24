@@ -1,0 +1,455 @@
+<style>
+  .cyber-hud-wrapper {
+    background: radial-gradient(circle at top left, rgba(0, 245, 212, 0.08), transparent 45%),
+                radial-gradient(circle at bottom right, rgba(255, 46, 147, 0.08), transparent 45%),
+                linear-gradient(145deg, #070B14 0%, #0E1526 55%, #121024 100%);
+    border: 1px solid rgba(0, 245, 212, 0.28);
+    border-radius: 14px;
+    box-shadow: 0 0 28px rgba(0, 245, 212, 0.08), inset 0 0 24px rgba(157, 78, 221, 0.06);
+    padding: 1.15rem;
+    position: relative;
+    overflow: hidden;
+  }
+  .cyber-hud-wrapper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(rgba(0, 245, 212, 0.03) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(0, 245, 212, 0.03) 1px, transparent 1px);
+    background-size: 24px 24px;
+    pointer-events: none;
+  }
+  .cyber-hud-header {
+    position: relative;
+    z-index: 1;
+    border-bottom: 1px solid rgba(0, 245, 212, 0.18);
+    padding-bottom: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .cyber-title {
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #00F5D4 0%, #00BBF9 45%, #FF2E93 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .cyber-panel {
+    position: relative;
+    z-index: 1;
+    background: rgba(10, 15, 29, 0.88);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .cyber-panel-net {
+    border: 1px solid rgba(0, 245, 212, 0.35);
+    box-shadow: 0 0 18px rgba(0, 245, 212, 0.09);
+  }
+  .cyber-panel-ai {
+    border: 1px solid rgba(255, 46, 147, 0.35);
+    box-shadow: 0 0 18px rgba(255, 46, 147, 0.09);
+  }
+  .cyber-panel-head {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cyber-panel-net .cyber-panel-head {
+    background: linear-gradient(90deg, rgba(0, 245, 212, 0.14), rgba(0, 187, 249, 0.04));
+  }
+  .cyber-panel-ai .cyber-panel-head {
+    background: linear-gradient(90deg, rgba(255, 46, 147, 0.16), rgba(157, 78, 221, 0.06));
+  }
+  .cyber-scroll-box {
+    height: 400px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .cyber-table {
+    margin-bottom: 0;
+    font-size: 0.81rem;
+    color: #E2E8F0;
+  }
+  .cyber-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #0D1426;
+    text-transform: uppercase;
+    font-size: 0.69rem;
+    letter-spacing: 0.7px;
+    border-bottom: 1px solid rgba(0, 245, 212, 0.25);
+    color: #7DD3FC;
+    white-space: nowrap;
+  }
+  .cyber-panel-ai .cyber-table thead th {
+    border-bottom: 1px solid rgba(255, 46, 147, 0.3);
+    color: #F472B6;
+  }
+  .cyber-table tbody tr {
+    border-color: rgba(255, 255, 255, 0.05);
+    transition: background-color 0.15s ease;
+  }
+  .cyber-table tbody tr.cyber-row-even > td {
+    --bs-table-bg: #0A1224;
+    background-color: #0A1224 !important;
+  }
+  .cyber-table tbody tr.cyber-row-odd > td {
+    --bs-table-bg: #172547;
+    background-color: #172547 !important;
+  }
+  .cyber-table tbody tr:hover > td {
+    --bs-table-bg: rgba(0, 245, 212, 0.14);
+    background-color: rgba(0, 245, 212, 0.14) !important;
+  }
+  .cyber-row-new > td {
+    animation: cyberFlash 1.8s ease-out;
+  }
+  @keyframes cyberFlash {
+    0% { background-color: rgba(0, 245, 212, 0.35) !important; }
+    40% { background-color: rgba(157, 78, 221, 0.25) !important; }
+    100% { }
+  }
+  .cyber-pulse-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    background: #00E676;
+    box-shadow: 0 0 8px #00E676;
+    animation: cyberPulse 1.5s infinite;
+  }
+  .cyber-pulse-dot.paused {
+    background: #F59E0B;
+    box-shadow: none;
+    animation: none;
+  }
+  @keyframes cyberPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(1.25); }
+  }
+  .badge-cyber-normal {
+    background: linear-gradient(90deg, #059669, #00E676);
+    color: #03150E;
+    font-weight: 700;
+  }
+  .badge-cyber-anomaly {
+    background: linear-gradient(90deg, #E11D48, #FF2E93);
+    color: #FFF;
+    font-weight: 700;
+    box-shadow: 0 0 10px rgba(255, 46, 147, 0.45);
+  }
+  .badge-proto-tcp { background: rgba(0, 212, 255, 0.2); color: #00F5D4; border: 1px solid rgba(0, 245, 212, 0.4); }
+  .badge-proto-udp { background: rgba(157, 78, 221, 0.22); color: #D8B4FE; border: 1px solid rgba(157, 78, 221, 0.45); }
+  .badge-proto-other { background: rgba(245, 158, 11, 0.2); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.4); }
+</style>
+
+<div class="cyber-hud-wrapper mb-4" id="live-threat-hud">
+  <div class="cyber-hud-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div>
+      <h5 class="mb-0 cyber-title">
+        <i class="bi bi-radar me-2" style="-webkit-text-fill-color:#00F5D4;"></i>Real-Time Network Monitoring &amp; AI Threat Detection
+      </h5>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="badge bg-dark border border-info px-2 py-1" id="hud-sync-status">
+        <span class="cyber-pulse-dot me-1" id="hud-pulse-dot"></span>
+        <span id="hud-sync-text">LIVE SYNC</span>
+      </span>
+      <button type="button" class="btn btn-sm btn-outline-info" id="hud-toggle-btn">
+        <i class="bi bi-pause-fill"></i> Pause
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-light" id="hud-refresh-btn" title="Refresh now">
+        <i class="bi bi-arrow-clockwise"></i>
+      </button>
+    </div>
+  </div>
+
+  <div class="alert alert-danger py-2 px-3 mb-3 d-none" id="hud-error-banner" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+    <span id="hud-error-msg">Unable to reach /live-summary/</span>
+  </div>
+
+  <div class="row g-3">
+    <!-- Left Panel: Live Network Logs -->
+    <div class="col-lg-6">
+      <div class="cyber-panel cyber-panel-net">
+        <div class="cyber-panel-head">
+          <div>
+            <span class="fw-bold" style="color:#00F5D4;letter-spacing:0.5px;">
+              <i class="bi bi-activity me-1"></i> LIVE NETWORK LOGS
+            </span>
+            <small class="d-block" style="color:#64748B;font-size:0.72rem;">Latest captured NetworkFlow records</small>
+          </div>
+          <span class="badge rounded-pill" style="background:rgba(0,245,212,0.18);color:#00F5D4;" id="hud-flow-count">STREAMING</span>
+        </div>
+        <div class="cyber-scroll-box">
+          <table class="table table-sm cyber-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Source IP:Port</th>
+                <th>Dest IP:Port</th>
+                <th>Proto</th>
+                <th>Dur</th>
+                <th>Pkts / Bytes</th>
+              </tr>
+            </thead>
+            <tbody id="hud-flows-tbody">
+              <tr><td colspan="6" class="text-center py-4" style="color:#64748B;">Loading live network flows...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Panel: Live AI Threat Detection -->
+    <div class="col-lg-6">
+      <div class="cyber-panel cyber-panel-ai">
+        <div class="cyber-panel-head">
+          <div>
+            <span class="fw-bold" style="color:#FF2E93;letter-spacing:0.5px;">
+              <i class="bi bi-cpu-fill me-1"></i> LIVE AI THREAT DETECTION
+            </span>
+            <small class="d-block" style="color:#64748B;font-size:0.72rem;">Real AIPrediction records (indicators for review)</small>
+          </div>
+          <span class="badge rounded-pill" style="background:rgba(255,46,147,0.18);color:#F472B6;" id="hud-ai-count">STREAMING</span>
+        </div>
+        <div class="cyber-scroll-box">
+          <table class="table table-sm cyber-table">
+            <thead>
+              <tr>
+                <th>Detected</th>
+                <th>Src &rarr; Dst IP</th>
+                <th>Result</th>
+                <th>Threat / Signal</th>
+                <th>Severity</th>
+                <th>Model</th>
+              </tr>
+            </thead>
+            <tbody id="hud-ai-tbody">
+              <tr><td colspan="6" class="text-center py-4" style="color:#64748B;">Loading AI detection telemetry...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script nonce="{{ request.csp_nonce }}">
+(function() {
+  if (window.__forensicsHudInitialized) return;
+  window.__forensicsHudInitialized = true;
+
+  let hudPaused = false;
+  let hudTimer = null;
+  let inFlight = false;
+  const maxBufferRows = 250;
+  let seenFlowKeys = new Set();
+  let seenAiKeys = new Set();
+  let maxFlowId = 0;
+  let maxPredId = 0;
+  let flowsInitialized = false;
+  let aiInitialized = false;
+
+  function esc(val) {
+    if (val === null || val === undefined) return '';
+    return String(val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return esc(iso);
+    return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function protoBadge(proto) {
+    const p = String(proto || '?').toUpperCase();
+    const cls = p === 'TCP' ? 'badge-proto-tcp' : (p === 'UDP' ? 'badge-proto-udp' : 'badge-proto-other');
+    return '<span class="badge ' + cls + '">' + esc(p) + '</span>';
+  }
+
+  function severityBadge(sev) {
+    const s = String(sev || 'low').toLowerCase();
+    if (s === 'high' || s === 'critical') return '<span class="badge bg-danger">' + esc(s.toUpperCase()) + '</span>';
+    if (s === 'medium') return '<span class="badge bg-warning text-dark">MEDIUM</span>';
+    return '<span class="badge bg-secondary">LOW</span>';
+  }
+
+  function buildFlowRow(f, isNew) {
+    const tr = document.createElement('tr');
+    const shade = ((f.id || 0) % 2 === 0) ? 'cyber-row-even' : 'cyber-row-odd';
+    tr.className = shade + (isNew ? ' cyber-row-new' : '');
+    const src = esc(f.src_ip) + (f.src_port ? ':' + esc(f.src_port) : '');
+    const dst = esc(f.dst_ip) + (f.dst_port ? ':' + esc(f.dst_port) : '');
+    const pkts = (f.packets_fwd || 0) + 'f/' + (f.packets_bwd || 0) + 'b';
+    const bytes = ((f.bytes_fwd || 0) + (f.bytes_bwd || 0)) + 'B';
+    const dur = (f.duration_seconds !== undefined ? Number(f.duration_seconds).toFixed(2) : '0.00') + 's';
+    tr.innerHTML =
+      '<td class="font-monospace" style="color:#94A3B8;">' + fmtTime(f.flow_start) + '</td>' +
+      '<td class="font-monospace" style="color:#00F5D4;">' + src + '</td>' +
+      '<td class="font-monospace" style="color:#E2E8F0;">' + dst + '</td>' +
+      '<td>' + protoBadge(f.protocol) + '</td>' +
+      '<td class="font-monospace">' + dur + '</td>' +
+      '<td class="font-monospace" style="color:#7DD3FC;">' + pkts + ' · ' + bytes + '</td>';
+    return tr;
+  }
+
+  function buildAiRow(p, isNew) {
+    const tr = document.createElement('tr');
+    const shade = ((p.id || 0) % 2 === 0) ? 'cyber-row-even' : 'cyber-row-odd';
+    tr.className = shade + (isNew ? ' cyber-row-new' : '');
+    const isAnom = (p.result === 'Anomaly' || p.label === 'SUSPICIOUS');
+    const resBadge = isAnom
+      ? '<span class="badge badge-cyber-anomaly">ANOMALY</span>'
+      : '<span class="badge badge-cyber-normal">NORMAL</span>';
+    const endpoints = (p.src_ip || p.device_id || '—') + (p.dst_ip ? ' → ' + p.dst_ip : '');
+    tr.innerHTML =
+      '<td class="font-monospace" style="color:#94A3B8;">' + fmtTime(p.created_at) + '</td>' +
+      '<td class="font-monospace" style="color:#F8FAFC;">' + esc(endpoints) + '</td>' +
+      '<td>' + resBadge + '</td>' +
+      '<td><small style="color:#CBD5E1;">' + esc(p.threat_category || '—') + '</small></td>' +
+      '<td>' + severityBadge(p.severity) + '</td>' +
+      '<td><small class="font-monospace" style="color:#D8B4FE;">' + esc(p.model_name) + ' (' + esc(p.score) + ')</small></td>';
+    return tr;
+  }
+
+  function streamIntoTable(tbodyId, badgeId, incoming, keyField, seenSet, initializedFlag, buildFn, emptyHtml) {
+    const tbody = document.getElementById(tbodyId);
+    const badge = document.getElementById(badgeId);
+    if (!tbody) return initializedFlag;
+
+    const fresh = [];
+    (incoming || []).forEach(function(item) {
+      const k = item[keyField];
+      if (!seenSet.has(k)) {
+        seenSet.add(k);
+        fresh.push(item);
+      }
+    });
+
+    if (!initializedFlag) {
+      tbody.innerHTML = '';
+      if (fresh.length === 0) {
+        tbody.innerHTML = emptyHtml;
+        if (badge) badge.textContent = 'IDLE';
+      } else {
+        const frag = document.createDocumentFragment();
+        fresh.forEach(function(item) { frag.appendChild(buildFn(item, false)); });
+        tbody.appendChild(frag);
+        if (badge) badge.textContent = 'LIVE STREAM';
+      }
+      return true;
+    }
+
+    if (fresh.length > 0) {
+      if (tbody.querySelector('td[colspan]')) tbody.innerHTML = '';
+      for (let i = fresh.length - 1; i >= 0; i--) {
+        tbody.insertBefore(buildFn(fresh[i], true), tbody.firstChild);
+      }
+      while (tbody.children.length > maxBufferRows) {
+        tbody.removeChild(tbody.lastChild);
+      }
+      if (badge) badge.textContent = 'LIVE STREAM';
+    }
+    return true;
+  }
+
+  function fetchHudData(forceFull) {
+    if ((hudPaused && !forceFull) || inFlight) return;
+    inFlight = true;
+    const errBanner = document.getElementById('hud-error-banner');
+    const errMsg = document.getElementById('hud-error-msg');
+    const syncText = document.getElementById('hud-sync-text');
+
+    if (forceFull) {
+      seenFlowKeys.clear();
+      seenAiKeys.clear();
+      maxFlowId = 0;
+      maxPredId = 0;
+      flowsInitialized = false;
+      aiInitialized = false;
+    }
+
+    const params = new URLSearchParams();
+    params.set('limit', String(maxBufferRows));
+    if (maxFlowId > 0) params.set('after_flow_id', String(maxFlowId));
+    if (maxPredId > 0) params.set('after_pred_id', String(maxPredId));
+
+    fetch('/live-summary/?' + params.toString(), { headers: { 'Accept': 'application/json' } })
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function(d) {
+        if (errBanner) errBanner.classList.add('d-none');
+        if (syncText) syncText.textContent = 'LIVE · ' + new Date().toLocaleTimeString([], { hour12: false });
+
+        const incomingFlows = d.recent_flows || [];
+        const incomingAi = d.latest_scores || [];
+        incomingFlows.forEach(function(f) { if (f.id && f.id > maxFlowId) maxFlowId = f.id; });
+        incomingAi.forEach(function(p) { if (p.id && p.id > maxPredId) maxPredId = p.id; });
+
+        flowsInitialized = streamIntoTable(
+          'hud-flows-tbody', 'hud-flow-count', incomingFlows, 'flow_id',
+          seenFlowKeys, flowsInitialized, buildFlowRow,
+          '<tr><td colspan="6" class="text-center py-5" style="color:#64748B;">No network flows recorded in SQLite yet.</td></tr>'
+        );
+        aiInitialized = streamIntoTable(
+          'hud-ai-tbody', 'hud-ai-count', incomingAi, 'prediction_id',
+          seenAiKeys, aiInitialized, buildAiRow,
+          '<tr><td colspan="6" class="text-center py-5" style="color:#64748B;">No AI predictions stored yet. Train models (<code>ml.train_live</code>) and run <code>manage.py score_live</code>.</td></tr>'
+        );
+      })
+      .catch(function(err) {
+        if (errBanner) errBanner.classList.remove('d-none');
+        if (errMsg) errMsg.textContent = 'Telemetry sync error: ' + err.message;
+        if (syncText) syncText.textContent = 'RETRYING';
+      })
+      .finally(function() {
+        inFlight = false;
+      });
+  }
+
+  document.addEventListener('DOMContentLoaded', function() {
+    const toggleBtn = document.getElementById('hud-toggle-btn');
+    const refreshBtn = document.getElementById('hud-refresh-btn');
+    const dot = document.getElementById('hud-pulse-dot');
+    const syncText = document.getElementById('hud-sync-text');
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function() {
+        hudPaused = !hudPaused;
+        if (hudPaused) {
+          toggleBtn.innerHTML = '<i class="bi bi-play-fill"></i> Resume';
+          if (dot) dot.classList.add('paused');
+          if (syncText) syncText.textContent = 'PAUSED';
+        } else {
+          toggleBtn.innerHTML = '<i class="bi bi-pause-fill"></i> Pause';
+          if (dot) dot.classList.remove('paused');
+          fetchHudData(false);
+        }
+      });
+    }
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function() {
+        fetchHudData(true);
+      });
+    }
+
+    fetchHudData(true);
+    hudTimer = setInterval(function() { fetchHudData(false); }, 1500);
+  });
+})();
+</script>

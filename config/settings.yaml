@@ -1,0 +1,90 @@
+# config/settings.yaml
+# Central Configuration File for Sudarshanchakra
+
+project:
+  name: "Sudarshanchakra"
+  version: "2.0.0"
+  timezone: "Asia/Kolkata"
+  utc_preservation: true
+
+paths:
+  database_path: "forensics.db"
+  evidence_dir: "evidence"
+  original_evidence_dir: "evidence/original_logs"
+  manifests_dir: "evidence/manifests"
+  processed_evidence_dir: "evidence/processed"
+  watched_downloads_dir: "test_data/watched_downloads"
+  network_samples_dir: "test_data/network_samples"
+  usb_samples_dir: "test_data/usb_samples"
+
+tools:
+  tshark:
+    executable_path: "" # Auto-discovered via PATH or TSHARK_PATH in .env
+    enabled: true
+    fallback_python_parser: true
+
+collection_rules:
+  file_monitoring:
+    stability_wait_seconds: 2.0
+    sha256_verification: true
+    monitored_extensions: [".pdf", ".txt", ".zip", ".pcap", ".pcapng", ".log", ".crdownload", ".part"]
+  usb_monitoring:
+    polling_interval_seconds: 3.0
+    use_windows_event_log: true
+    use_wmi_fallback: true
+    authorized_devices: []
+    flap_threshold_count: 4
+    flap_window_minutes: 5
+    working_hours_enabled: false
+    working_hours_start: "08:00"
+    working_hours_end: "20:00"
+    event_channels:
+      - "Microsoft-Windows-Kernel-PnP/Device Management"
+      - "Microsoft-Windows-Kernel-PnP/Configuration"
+      - "Microsoft-Windows-UserPnp/DeviceInstall"
+      - "Microsoft-Windows-Storage-ClassPnP/Operational"
+  
+forensics:
+  evidence_id_prefix: "EVD-"
+  event_id_prefix: "EVT-"
+  duplicate_detection: true
+  duplicate_window_seconds: 5
+
+dashboard:
+  pagination_size: 25
+  auto_refresh_seconds: 5
+
+ml:
+  window_seconds: 10
+  min_windows: 20
+  min_attack_windows: 3
+  ensemble_method: "mean"
+  ensemble_f1_floor: 0.2
+  models_dir: "ml/saved_models"
+  anomaly_log_path: "lab/anomaly_log.csv"
+  eval_report_path: "ml/reports/latest_eval.json"
+  correlation_window_minutes: 5
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+  file: "forensics.log"
+
+network_monitoring:
+    offline_pcap_parsing: true
+    live_capture_enabled: true
+    live_capture_promiscuous: false
+    live_interface: '\Device\NPF_{AA8F7AFA-89A0-41EB-981F-3884C34096EF}'
+    allowed_interfaces:
+      - '\Device\NPF_{AA8F7AFA-89A0-41EB-981F-3884C34096EF}'
+    hotspot_subnet: "192.168.137.0/24"
+    gateway_ip: "192.168.137.1"
+    rolling_seconds: 10
+    ring_files: 50
+    ring_buffer_dir: "evidence/ring_buffer"
+    live_snaplen: 1500
+    capture_http_bodies: false
+    http_body_max_bytes: 4096
+    http_body_retention_days: 7
+    http_bodies_dir: "evidence/http_bodies"
+    default_packet_limit: 10000

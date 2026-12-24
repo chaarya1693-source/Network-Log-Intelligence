@@ -1,0 +1,176 @@
+{% extends "dashboard/base.html" %}
+{% block title %}AI Analysis &amp; Risk Indicators — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex align-items-center justify-content-between">
+  <div>
+    <h2 class="mb-1 fw-bold" style="color:#00D4FF;"><i class="bi bi-cpu-fill me-2"></i>AI Analysis &amp; Risk Indicators</h2>
+  </div>
+  <span class="badge bg-success" id="ai-live-badge">Live polling (5s)</span>
+</div>
+
+<div class="stat-card p-3 mb-4">
+  <h6 class="mb-3" style="color:#10B981;">Device Health &amp; Latest Per-Model Scores</h6>
+  <div class="table-responsive">
+    <table class="table table-sm forensic-table mb-0" id="device-health-table">
+      <thead><tr><th>Device</th><th>Type</th><th>Health Score</th><th>Last Seen</th></tr></thead>
+      <tbody>
+        {% for d in devices %}
+        <tr>
+          <td><strong>{{ d.description|default:d.device_id }}</strong> <small class="text-muted font-monospace">{{ d.device_id }}</small></td>
+          <td><small>{{ d.device_type }}</small></td>
+          <td>
+            <span class="badge {% if d.health_score >= 80 %}bg-success{% elif d.health_score >= 50 %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+              {{ d.health_score|floatformat:1 }}%
+            </span>
+          </td>
+          <td><small class="text-muted">{{ d.last_seen|date:"Y-m-d H:i:s" }}</small></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="text-muted">No devices observed yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="stat-card p-3 mb-4">
+  <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
+    <h6 class="mb-0" style="color:#00D4FF;">Registered Model Versions ({{ models|length }})</h6>
+    {% if total_model_rows > models|length %}
+    <small class="text-muted">Showing latest version per model family ({{ total_model_rows }} total rows incl. per-device baselines &amp; history)</small>
+    {% endif %}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm forensic-table mb-0">
+      <thead><tr><th>Model</th><th>Version</th><th>Schema</th><th>Precision</th><th>Recall</th><th>Macro F1</th><th>FPR</th><th>Trained</th></tr></thead>
+      <tbody>
+        {% for m in models %}
+        <tr>
+          <td>{{ m.model_name }}</td>
+          <td><code>{{ m.version }}</code></td>
+          <td>{{ m.feature_schema_version }}</td>
+          <td>{{ m.metrics.precision|default:"-" }}</td>
+          <td>{{ m.metrics.recall|default:"-" }}</td>
+          <td>{{ m.metrics.macro_f1|default:"-" }}</td>
+          <td>{{ m.metrics.false_positive_rate|default:"-" }}</td>
+          <td><small class="text-muted">{{ m.trained_at|date:"Y-m-d H:i" }}</small></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="text-muted">No trained models registered yet. Run <code>python -m ml.train</code>.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="stat-card p-3 mb-4">
+  <h6 class="mb-3" style="color:#EF4444;">Security Alerts — Review Workflow ({{ alerts|length }})</h6>
+  <div class="table-responsive">
+    <table class="table table-sm forensic-table mb-0">
+      <thead><tr><th>Alert ID</th><th>Type / Detector</th><th>Severity</th><th>Asset &amp; Reason</th><th>Status</th><th>Review</th></tr></thead>
+      <tbody>
+        {% for a in alerts %}
+        <tr>
+          <td><code>{{ a.alert_id }}</code></td>
+          <td>{{ a.alert_type }}<br><small class="text-muted">{{ a.detector }}</small></td>
+          <td><span class="badge bg-warning text-dark">{{ a.severity }}</span></td>
+          <td>
+            <strong><a href="/network/?device={{ a.affected_asset|urlencode }}" class="text-info">{{ a.affected_asset }}</a></strong><br>
+            <small>{{ a.reason }}</small>
+            {% if a.metrics.source_flow_ids %}
+            <div class="mt-1"><small class="text-muted">Flows: <a href="/network/?device={{ a.affected_asset|urlencode }}">{{ a.metrics.source_flow_ids|join:", " }}</a></small></div>
+            {% endif %}
+            {% if a.metrics.features %}
+            <div><small class="text-muted">Window: {{ a.metrics.features.flows_per_sec|default:0 }} flows/s, {{ a.metrics.features.bytes_per_sec|default:0 }} B/s, {{ a.metrics.features.unique_dst_ports|default:0 }} ports</small></div>
+            {% endif %}
+            {% if a.linked_event_ids %}
+            <div><small class="text-muted">Events: {% for eid in a.linked_event_ids %}<a href="/timeline/?q={{ eid|urlencode }}" class="text-warning">{{ eid }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</small></div>
+            {% endif %}
+            {% if a.resolved_evidence %}
+            <div><small class="text-muted">PCAP / Evidence: {% for evf in a.resolved_evidence %}<a href="/evidence/{{ evf.evidence_id }}/" class="text-success">{{ evf.evidence_id }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</small></div>
+            {% endif %}
+          </td>
+          <td><span class="badge bg-secondary">{{ a.status }}</span><br><small>{{ a.reviewed_by }}</small></td>
+          <td>
+            <form method="post" action="/ai/alerts/{{ a.alert_id }}/review/" class="d-flex flex-column gap-1">
+              {% csrf_token %}
+              <input type="text" name="reviewed_by" class="form-control form-control-sm" value="{{ a.reviewed_by|default:'investigator' }}" placeholder="Reviewer">
+              <div class="btn-group btn-group-sm">
+                <button name="status" value="under_investigation" class="btn btn-outline-info">Investigate</button>
+                <button name="status" value="escalated" class="btn btn-outline-warning">Escalate</button>
+                <button name="status" value="dismissed" class="btn btn-outline-danger">Dismiss</button>
+              </div>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-muted">No security alerts.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="stat-card p-3 h-100">
+      <h6 class="mb-3" style="color:#7C3AED;">AI Predictions ({{ predictions|length }})</h6>
+      <table class="table table-sm forensic-table mb-0">
+        <thead><tr><th>ID</th><th>Model</th><th>Label / Score</th><th>Source</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for p in predictions %}
+          <tr>
+            <td><code>{{ p.prediction_id }}</code></td>
+            <td><small>{{ p.model_name }}</small></td>
+            <td>
+              <span class="badge {% if p.label == 'SUSPICIOUS' %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ p.label }}</span> ({{ p.score|floatformat:2 }})
+              {% if p.explanation.per_model_percentile %}
+              <br><small class="text-muted">{% for mname, mval in p.explanation.per_model_percentile.items %}{{ mname }}: {{ mval|floatformat:0 }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+              {% endif %}
+            </td>
+            <td><small>{% if p.event %}{{ p.event.event_id }}{% elif p.flow %}{{ p.flow.flow_id }}{% else %}-{% endif %}</small></td>
+            <td><small>{{ p.status }}</small></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-muted">No AI predictions yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="stat-card p-3 h-100">
+      <h6 class="mb-3" style="color:#F59E0B;">Risk Assessments ({{ risks|length }})</h6>
+      <table class="table table-sm forensic-table mb-0">
+        <thead><tr><th>Asset</th><th>Level / Score</th><th>Factors</th></tr></thead>
+        <tbody>
+          {% for r in risks %}
+          <tr>
+            <td><small>{{ r.asset }}</small></td>
+            <td><span class="badge bg-info text-dark">{{ r.level }}</span> ({{ r.score|floatformat:2 }})</td>
+            <td><small>{{ r.factors|length }} factor(s)</small></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3" class="text-muted">No risk assessments yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+  setInterval(function() {
+    fetch('/live-summary/')
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(d) {
+        if (!d) return;
+        const badge = document.getElementById('ai-live-badge');
+        if (badge) badge.textContent = 'Live: ' + (d.open_alerts || 0) + ' open alerts';
+      })
+      .catch(function() {});
+  }, 5000);
+});
+</script>
+{% endblock %}
+

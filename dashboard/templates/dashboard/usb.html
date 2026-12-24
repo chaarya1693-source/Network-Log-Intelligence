@@ -1,0 +1,260 @@
+{% extends "dashboard/base.html" %}
+{% block title %}USB Forensics &amp; Monitoring — ForensicsOS{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+  <div>
+    <h2 class="mb-1 fw-bold" style="color:#10B981;"><i class="bi bi-usb-symbol me-2"></i>USB Device Forensics &amp; Monitoring</h2>
+    <p class="mb-0 text-muted">Real-time USB connection tracking, policy classification &amp; device history</p>
+  </div>
+  <span class="badge bg-dark border border-success px-3 py-2" id="usb-sync-badge">
+    <i class="bi bi-circle-fill text-success me-1" style="font-size:0.55rem;"></i> Live Sync
+  </span>
+</div>
+
+<div class="alert alert-danger py-2 px-3 mb-3 d-none" id="usb-error-banner">
+  <i class="bi bi-exclamation-triangle-fill me-1"></i>
+  <span id="usb-error-msg">Unable to refresh USB telemetry</span>
+</div>
+
+<!-- A. USB Device Overview -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1">Total Devices Detected</div>
+      <div class="metric-value metric-cyan" id="usb-ov-total">{{ overview.total_devices|default:0 }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1">Currently Connected</div>
+      <div class="metric-value metric-green" id="usb-ov-connected">{{ overview.connected_devices|default:0 }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1">Previously Detected</div>
+      <div class="metric-value metric-purple" id="usb-ov-prev">{{ overview.previously_detected|default:0 }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small mb-1">Unknown / Unauthorized</div>
+      <div class="metric-value metric-orange" id="usb-ov-unknown">{{ overview.unknown_or_unauthorized|default:0 }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Search & Filter -->
+<div class="stat-card p-3 mb-4">
+  <form method="get" class="row g-2">
+    <div class="col-md-5">
+      <input type="text" name="q" id="usb-search-input" class="form-control form-control-sm" value="{{ search_query }}" placeholder="Search device name, manufacturer, serial, VID/PID, or ID...">
+    </div>
+    <div class="col-md-3">
+      <select name="type" id="usb-type-select" class="form-select form-select-sm">
+        <option value="">All USB Events</option>
+        <option value="usb_connected" {% if event_filter == 'usb_connected' %}selected{% endif %}>Connected</option>
+        <option value="usb_disconnected" {% if event_filter == 'usb_disconnected' %}selected{% endif %}>Disconnected</option>
+      </select>
+    </div>
+    <div class="col-md-2"><button type="submit" class="btn btn-sm btn-primary w-100">Filter</button></div>
+    <div class="col-md-2"><a href="/usb/" class="btn btn-sm btn-outline-secondary w-100">Clear</a></div>
+  </form>
+</div>
+
+<!-- B. Live USB Events & D. Suspicious Device Alerts -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="stat-card p-3 h-100">
+      <h6 class="mb-3" style="color:#10B981;"><i class="bi bi-activity me-2"></i>Live USB Events</h6>
+      <div class="table-responsive" style="max-height:360px;overflow-y:auto;">
+        <table class="table table-sm table-hover forensic-table mb-0">
+          <thead>
+            <tr><th>Timestamp</th><th>Device Name</th><th>Manufacturer</th><th>Device ID</th><th>Event</th><th>Status</th></tr>
+          </thead>
+          <tbody id="usb-events-tbody">
+            {% for ev in events %}
+            <tr>
+              <td><small class="font-monospace">{{ ev.timestamp|slice:":19" }}</small></td>
+              <td><small class="fw-semibold">{{ ev.device_name }}</small></td>
+              <td><small class="text-muted">{{ ev.manufacturer|default:"—" }}</small></td>
+              <td><small class="font-monospace">{{ ev.device_id|truncatechars:28 }}</small></td>
+              <td><span class="badge badge-{{ ev.event_type }}">{% if ev.event_type == 'usb_connected' %}Connected{% else %}Disconnected{% endif %}</span></td>
+              <td><small>{{ ev.classification }}</small></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-center text-muted py-4">No USB events recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="stat-card p-3 h-100">
+      <h6 class="mb-3" style="color:#F59E0B;"><i class="bi bi-shield-exclamation me-2"></i>Suspicious Device Alerts</h6>
+      <div class="table-responsive" style="max-height:360px;overflow-y:auto;">
+        <table class="table table-sm forensic-table mb-0">
+          <thead>
+            <tr><th>Time</th><th>Classification</th><th>Asset &amp; Reason</th><th>Status</th></tr>
+          </thead>
+          <tbody id="usb-alerts-tbody">
+            {% for a in alerts %}
+            <tr>
+              <td><small class="font-monospace">{{ a.timestamp|slice:":19" }}</small></td>
+              <td><span class="badge {% if a.severity == 'high' %}bg-danger{% elif a.severity == 'medium' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ a.classification }}</span></td>
+              <td><small class="font-monospace d-block">{{ a.affected_asset|truncatechars:26 }}</small><small class="text-muted">{{ a.reason }}</small></td>
+              <td><small>{{ a.status }}</small></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="text-center text-muted py-4">No USB policy alerts raised.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- C. Device History -->
+<div class="stat-card p-3 mb-4">
+  <h6 class="mb-3" style="color:#00D4FF;"><i class="bi bi-hdd-stack me-2"></i>USB Device History</h6>
+  <div class="table-responsive" style="max-height:320px;overflow-y:auto;">
+    <table class="table table-sm table-hover forensic-table mb-0">
+      <thead>
+        <tr><th>Device Name</th><th>Manufacturer</th><th>Type</th><th>VID/PID</th><th>Serial</th><th>Status</th><th>Classification</th><th>Events</th></tr>
+      </thead>
+      <tbody id="usb-devices-tbody">
+        {% for d in devices %}
+        <tr>
+          <td><small class="fw-semibold">{{ d.device_name }}</small><br><small class="font-monospace text-muted">{{ d.device_id|truncatechars:32 }}</small></td>
+          <td><small>{{ d.manufacturer|default:"—" }}</small></td>
+          <td><small>{{ d.device_type }}</small></td>
+          <td><small class="font-monospace">{{ d.vendor_id|default:"—" }}:{{ d.product_id|default:"—" }}</small></td>
+          <td><small class="font-monospace">{{ d.serial_number|default:"—" }}</small></td>
+          <td><span class="badge {% if d.connection_status == 'connected' %}bg-success{% else %}bg-secondary{% endif %}">{{ d.connection_status }}</span></td>
+          <td><small>{{ d.classification }}</small></td>
+          <td><small>{{ d.event_count }}</small></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="text-center text-muted py-4">No USB devices recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- E. Device Activity Timeline -->
+<div class="stat-card p-3">
+  <h6 class="mb-3" style="color:#7C3AED;"><i class="bi bi-clock-history me-2"></i>Device Activity Timeline</h6>
+  <div id="usb-timeline-list" style="max-height:280px;overflow-y:auto;">
+    {% for item in timeline %}
+    <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary border-opacity-25">
+      <div>
+        <span class="badge badge-{{ item.event_type }} me-2">{% if item.event_type == 'usb_connected' %}Connected{% else %}Disconnected{% endif %}</span>
+        <strong class="small">{{ item.device_name }}</strong>
+        <small class="text-muted font-monospace ms-2">{{ item.device_id|truncatechars:36 }}</small>
+        {% if item.duration_seconds %}<small class="text-info ms-2">({{ item.duration_seconds }}s session)</small>{% endif %}
+      </div>
+      <small class="font-monospace text-muted">{{ item.timestamp|slice:":19" }}</small>
+    </div>
+    {% empty %}
+    <p class="text-muted text-center py-3 mb-0">No chronological USB activity yet.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+(function() {
+  function esc(v) {
+    if (v === null || v === undefined) return '';
+    return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function fmtTs(iso) {
+    if (!iso) return '—';
+    return esc(String(iso).replace('T', ' ').slice(0, 19));
+  }
+  function pollUsb() {
+    const q = (document.getElementById('usb-search-input') || {}).value || '';
+    const t = (document.getElementById('usb-type-select') || {}).value || '';
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (t) params.set('type', t);
+    const errBanner = document.getElementById('usb-error-banner');
+    const errMsg = document.getElementById('usb-error-msg');
+    fetch('/usb/live-summary/?' + params.toString())
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(d) {
+        if (errBanner) errBanner.classList.add('d-none');
+        const ov = d.overview || {};
+        document.getElementById('usb-ov-total').textContent = ov.total_devices || 0;
+        document.getElementById('usb-ov-connected').textContent = ov.connected_devices || 0;
+        document.getElementById('usb-ov-prev').textContent = ov.previously_detected || 0;
+        document.getElementById('usb-ov-unknown').textContent = ov.unknown_or_unauthorized || 0;
+
+        const evBody = document.getElementById('usb-events-tbody');
+        const evs = d.live_events || [];
+        evBody.innerHTML = evs.length ? evs.map(function(ev) {
+          const isConn = ev.event_type === 'usb_connected';
+          return '<tr>' +
+            '<td><small class="font-monospace">' + fmtTs(ev.timestamp) + '</small></td>' +
+            '<td><small class="fw-semibold">' + esc(ev.device_name) + '</small></td>' +
+            '<td><small class="text-muted">' + esc(ev.manufacturer || '—') + '</small></td>' +
+            '<td><small class="font-monospace">' + esc(String(ev.device_id).slice(0, 28)) + '</small></td>' +
+            '<td><span class="badge badge-' + esc(ev.event_type) + '">' + (isConn ? 'Connected' : 'Disconnected') + '</span></td>' +
+            '<td><small>' + esc(ev.classification) + '</small></td>' +
+          '</tr>';
+        }).join('') : '<tr><td colspan="6" class="text-center text-muted py-4">No USB events recorded yet.</td></tr>';
+
+        const alBody = document.getElementById('usb-alerts-tbody');
+        const als = d.alerts || [];
+        alBody.innerHTML = als.length ? als.map(function(a) {
+          const cls = a.severity === 'high' ? 'bg-danger' : (a.severity === 'medium' ? 'bg-warning text-dark' : 'bg-info text-dark');
+          return '<tr>' +
+            '<td><small class="font-monospace">' + fmtTs(a.timestamp) + '</small></td>' +
+            '<td><span class="badge ' + cls + '">' + esc(a.classification) + '</span></td>' +
+            '<td><small class="font-monospace d-block">' + esc(String(a.affected_asset).slice(0, 26)) + '</small><small class="text-muted">' + esc(a.reason) + '</small></td>' +
+            '<td><small>' + esc(a.status) + '</small></td>' +
+          '</tr>';
+        }).join('') : '<tr><td colspan="4" class="text-center text-muted py-4">No USB policy alerts raised.</td></tr>';
+
+        const devBody = document.getElementById('usb-devices-tbody');
+        const devs = d.devices || [];
+        devBody.innerHTML = devs.length ? devs.map(function(dev) {
+          const stCls = dev.connection_status === 'connected' ? 'bg-success' : 'bg-secondary';
+          return '<tr>' +
+            '<td><small class="fw-semibold">' + esc(dev.device_name) + '</small><br><small class="font-monospace text-muted">' + esc(String(dev.device_id).slice(0, 32)) + '</small></td>' +
+            '<td><small>' + esc(dev.manufacturer || '—') + '</small></td>' +
+            '<td><small>' + esc(dev.device_type) + '</small></td>' +
+            '<td><small class="font-monospace">' + esc(dev.vendor_id || '—') + ':' + esc(dev.product_id || '—') + '</small></td>' +
+            '<td><small class="font-monospace">' + esc(dev.serial_number || '—') + '</small></td>' +
+            '<td><span class="badge ' + stCls + '">' + esc(dev.connection_status) + '</span></td>' +
+            '<td><small>' + esc(dev.classification) + '</small></td>' +
+            '<td><small>' + esc(dev.event_count || 0) + '</small></td>' +
+          '</tr>';
+        }).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No USB devices recorded yet.</td></tr>';
+
+        const tl = document.getElementById('usb-timeline-list');
+        const items = d.timeline || [];
+        tl.innerHTML = items.length ? items.map(function(it) {
+          const isConn = it.event_type === 'usb_connected';
+          const dur = it.duration_seconds ? '<small class="text-info ms-2">(' + esc(it.duration_seconds) + 's session)</small>' : '';
+          return '<div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary border-opacity-25">' +
+            '<div><span class="badge badge-' + esc(it.event_type) + ' me-2">' + (isConn ? 'Connected' : 'Disconnected') + '</span>' +
+            '<strong class="small">' + esc(it.device_name) + '</strong>' +
+            '<small class="text-muted font-monospace ms-2">' + esc(String(it.device_id).slice(0, 36)) + '</small>' + dur + '</div>' +
+            '<small class="font-monospace text-muted">' + fmtTs(it.timestamp) + '</small></div>';
+        }).join('') : '<p class="text-muted text-center py-3 mb-0">No chronological USB activity yet.</p>';
+      })
+      .catch(function(err) {
+        if (errBanner) errBanner.classList.remove('d-none');
+        if (errMsg) errMsg.textContent = 'USB telemetry sync error: ' + err.message;
+      });
+  }
+  document.addEventListener('DOMContentLoaded', function() {
+    setInterval(pollUsb, 2500);
+  });
+})();
+</script>
+{% endblock %}
