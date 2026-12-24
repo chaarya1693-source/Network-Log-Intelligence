@@ -26,6 +26,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/base.txt -r requirements/dev.txt
 
+      - name: Verify installed dependencies
+        run: |
+          python -m pip show django-axes
+          python -c "import axes; print('Django Axes installed successfully')"
+
       - name: Verify no Windows-only packages in Linux environment
         run: |
           python -c "import importlib.util; assert importlib.util.find_spec('win32evtlog') is None"
