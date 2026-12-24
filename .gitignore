@@ -49,3 +49,4 @@ Desktop.ini
 *.sqlite3
 *.log
 *.pcap
+!test_data/network_samples/*.pcap

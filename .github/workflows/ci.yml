@@ -10,6 +10,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
 
@@ -24,22 +25,26 @@ jobs:
       - name: Install base and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements/base.txt -r requirements/dev.txt
+          python -m pip install -r requirements/base.txt -r requirements/dev.txt
 
       - name: Verify installed dependencies
         run: |
-          python -m pip show django-axes
-          python -c "import axes; print('Django Axes installed successfully')"
+          python -m pip show django django-axes watchdog python-dotenv pyyaml dpkt gunicorn whitenoise
+          python -c "import django, axes, watchdog, dotenv, yaml, dpkt, gunicorn, whitenoise; print('Core dependencies imported successfully')"
 
       - name: Verify no Windows-only packages in Linux environment
         run: |
           python -c "import importlib.util; assert importlib.util.find_spec('win32evtlog') is None"
 
-      - name: Run Django migrations check and pytest
+      - name: Run Django checks, migrations, and pytest
         env:
           DJANGO_DEBUG: "True"
           DJANGO_SECRET_KEY: "ci-test-secret-key"
+          DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
+          PROJECT_TIMEZONE: "Asia/Kolkata"
         run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
           python manage.py migrate --noinput
-          pytest tests/ -v --tb=short
+          python -m pytest tests/ -v --tb=short
 
