@@ -147,45 +147,35 @@ def build_and_persist_device_windows(
 ) -> list:
     """
     Materialize completed `window_seconds` DeviceWindow rows from stored
-    NetworkFlow and Event records. Skips windows already stored.
+    NetworkFlow records ONLY (ignores USB/File/Android non-network collectors).
+    Skips windows already stored.
     """
-    from database_app.models import Device, DeviceWindow, Event, NetworkFlow
+    from database_app.models import Device, DeviceWindow, NetworkFlow
 
-    devices = [device] if device is not None else list(Device.objects.all())
+    if device is not None:
+        devices = [device]
+    else:
+        devices = list(Device.objects.filter(network_flows__isnull=False).distinct())
     created_windows = []
 
     for dev in devices:
         flows_qs = NetworkFlow.objects.filter(device=dev).order_by('flow_start')
-        events_qs = Event.objects.filter(device=dev).order_by('event_timestamp')
         if since is not None:
             flows_qs = flows_qs.filter(flow_start__gte=since)
-            events_qs = events_qs.filter(event_timestamp__gte=since)
 
         flows = list(flows_qs)
-        events = list(events_qs)
-        timestamps = [f.flow_start for f in flows if f.flow_start] + [
-            e.event_timestamp for e in events if e.event_timestamp
-        ]
-        if not timestamps:
+        if not flows:
             continue
 
-        # Bucket timestamps into aligned `window_seconds` intervals
-        buckets: Dict[datetime, Dict[str, list]] = {}
+        # Bucket network flow timestamps into aligned `window_seconds` intervals
+        buckets: Dict[datetime, list] = {}
         for f in flows:
             if not f.flow_start:
                 continue
             epoch = int(f.flow_start.timestamp())
             b_epoch = epoch - (epoch % window_seconds)
             b_start = datetime.fromtimestamp(b_epoch, tz=timezone.utc)
-            buckets.setdefault(b_start, {'flows': [], 'events': []})['flows'].append(f)
-
-        for e in events:
-            if not e.event_timestamp:
-                continue
-            epoch = int(e.event_timestamp.timestamp())
-            b_epoch = epoch - (epoch % window_seconds)
-            b_start = datetime.fromtimestamp(b_epoch, tz=timezone.utc)
-            buckets.setdefault(b_start, {'flows': [], 'events': []})['events'].append(e)
+            buckets.setdefault(b_start, []).append(f)
 
         for b_start in sorted(buckets.keys()):
             b_end = b_start + timedelta(seconds=window_seconds)
@@ -193,9 +183,8 @@ def build_and_persist_device_windows(
                 device=dev, window_start=b_start, window_seconds=window_seconds
             ).exists():
                 continue
-            b_flows = buckets[b_start]['flows']
-            b_events = buckets[b_start]['events']
-            feats = compute_device_window_features(b_flows, b_events, window_seconds=window_seconds)
+            b_flows = buckets[b_start]
+            feats = compute_device_window_features(b_flows, [], window_seconds=window_seconds)
             dw = DeviceWindow.objects.create(
                 device=dev,
                 window_start=b_start,
@@ -203,7 +192,7 @@ def build_and_persist_device_windows(
                 window_seconds=window_seconds,
                 features=feats,
                 source_flow_ids=[f.flow_id for f in b_flows],
-                source_event_ids=[e.event_id for e in b_events],
+                source_event_ids=[],
                 is_scored=False,
             )
             created_windows.append(dw)

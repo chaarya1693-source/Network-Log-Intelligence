@@ -337,3 +337,30 @@ def test_network_collector_stores_http_sni_and_optional_body(tmp_path, network_s
     assert tls_flow is not None
     assert "secure.example.test" in tls_flow.tls_sni
     assert not tls_flow.http_metadata  # Never parse port 443 as HTTP
+
+
+def test_ring_buffer_imports_newest_first_and_skips_seeded(tmp_path, monkeypatch):
+    """_process_completed_ring_files imports newest completed capture first and skips seeded files."""
+    ring = tmp_path / "ring"
+    ring.mkdir()
+    old_f = ring / "capture_old.pcap"
+    mid_f = ring / "capture_mid.pcap"
+    active_f = ring / "capture_active.pcap"
+    for idx, f in enumerate((old_f, mid_f, active_f)):
+        f.write_bytes(b"pcap")
+        os.utime(f, (1000 + idx * 10, 1000 + idx * 10))
+
+    nc = NetworkCollector({"project_root": str(tmp_path), "ring_buffer_dir": str(ring)})
+    imported = []
+    monkeypatch.setattr(nc, "import_pcap", lambda path, acquire_vault=False: imported.append(Path(path).name) or 1)
+
+    nc._process_completed_ring_files()
+    assert imported == ["capture_mid.pcap", "capture_old.pcap"]
+
+    # Seeded file is skipped
+    imported.clear()
+    new_active = ring / "capture_newest.pcap"
+    new_active.write_bytes(b"pcap")
+    os.utime(new_active, (2000, 2000))
+    nc._process_completed_ring_files()
+    assert imported == ["capture_active.pcap"]

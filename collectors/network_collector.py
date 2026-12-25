@@ -749,7 +749,7 @@ class NetworkCollector(BaseCollector):
         if len(pcaps) <= 1:
             return 0
         total = 0
-        for finished in pcaps[:-1]:
+        for finished in reversed(pcaps[:-1]):
             key = str(finished.resolve())
             if key in self._imported_ring_files:
                 continue
@@ -781,6 +781,18 @@ class NetworkCollector(BaseCollector):
             return
 
         self._ring_dir.mkdir(parents=True, exist_ok=True)
+        # Seed existing ring files so restarts skip stale captures and stream live ones immediately
+        existing_ring = list(self._ring_dir.glob('*.pcap*'))
+        for old_pcap in existing_ring:
+            try:
+                self._imported_ring_files.add(str(old_pcap.resolve()))
+            except OSError:
+                pass
+        if existing_ring:
+            logger.info(
+                f"{self.name}: skipping {len(existing_ring)} pre-existing ring-buffer file(s); "
+                "streaming new live captures only"
+            )
         out_pattern = self._ring_dir / 'capture.pcap'
         cmd = self._build_rolling_cmd(iface, out_pattern)
         logger.info(

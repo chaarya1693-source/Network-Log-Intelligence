@@ -629,10 +629,12 @@ def ai_analysis(request):
         elif is_global and not prev[0]:
             best_by_family[family] = (True, mv)
     models = [pair[1] for pair in best_by_family.values()]
-    predictions = AIPrediction.objects.select_related('event', 'flow', 'model_version').order_by('-created_at')[:50]
+    from django.db.models import Q
+    net_pred_filter = Q(flow__isnull=False) & (Q(flow__device__isnull=True) | Q(flow__device__device_type='network_host'))
+    predictions = AIPrediction.objects.filter(net_pred_filter).select_related('event', 'flow', 'model_version').order_by('-created_at')[:50]
     risks = RiskAssessment.objects.all().order_by('-created_at')[:30]
     alerts = list(SecurityAlert.objects.all().order_by('-timestamp')[:50])
-    devices = Device.objects.prefetch_related('identifiers').order_by('health_score', '-last_seen')[:30]
+    devices = Device.objects.filter(device_type='network_host').prefetch_related('identifiers').order_by('health_score', '-last_seen')[:30]
 
     # Resolve linked_evidence_ids (EVD-... strings or integer PKs) to EvidenceFile objects
     ev_str_ids = set()
@@ -690,7 +692,7 @@ def live_summary(request):
 
     counts = _get_event_counts()
     devices = []
-    for d in Device.objects.prefetch_related('identifiers').order_by('health_score', '-last_seen')[:30]:
+    for d in Device.objects.filter(device_type='network_host').prefetch_related('identifiers').order_by('health_score', '-last_seen')[:30]:
         devices.append({
             'device_id': d.device_id,
             'device_name': d.description or d.device_id,
@@ -700,7 +702,9 @@ def live_summary(request):
             'identifiers': [{'kind': i.kind, 'value': i.value} for i in d.identifiers.all()],
         })
 
-    pred_qs = AIPrediction.objects.select_related('flow', 'event', 'model_version')
+    from django.db.models import Q
+    net_pred_filter = Q(flow__isnull=False) & (Q(flow__device__isnull=True) | Q(flow__device__device_type='network_host'))
+    pred_qs = AIPrediction.objects.filter(net_pred_filter).select_related('flow', 'event', 'model_version')
     if after_pred_id > 0:
         pred_qs = pred_qs.filter(id__gt=after_pred_id).order_by('-id')[:limit]
     else:

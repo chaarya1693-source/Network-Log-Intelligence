@@ -52,63 +52,12 @@ def _find_correlated_events(
     win: DeviceWindow,
     correlation_minutes: int,
 ) -> Dict[str, Any]:
-    """Check for unseen USB events within N minutes before anomaly."""
-    corr_delta = timedelta(minutes=correlation_minutes)
-    corr_start = win.window_end - corr_delta
-    corr_end = win.window_end
-
-    reasons: List[str] = []
-    event_ids: List[int] = list(win.source_event_ids or [])
-    evidence_ids: List[int] = []
-    boost = 0.0
-
-    # Unseen/new USB device connected within correlation window
-    usb_events = Event.objects.filter(
-        event_type='usb_connected',
-        event_timestamp__gte=corr_start,
-        event_timestamp__lte=corr_end,
-    ).select_related('device', 'evidence')
-    for ev in usb_events:
-        is_unseen = False
-        if ev.device is not None:
-            prior_count = Event.objects.filter(
-                device=ev.device,
-                event_type='usb_connected',
-                event_timestamp__lt=corr_start,
-            ).count()
-            if prior_count == 0 or (ev.device.first_seen and ev.device.first_seen >= corr_start):
-                is_unseen = True
-        else:
-            is_unseen = True
-
-        if is_unseen:
-            reasons.append(
-                f"Unseen USB device connected ({ev.device.device_id if ev.device else 'unknown'}) "
-                f"within {correlation_minutes} min before anomaly"
-            )
-            boost += 15.0
-            event_ids.append(ev.event_id)
-            if ev.evidence_id and ev.evidence:
-                evidence_ids.append(ev.evidence.evidence_id)
-
-    # Collect evidence IDs from window's own events
-    if win.source_event_ids:
-        str_ids = [x for x in win.source_event_ids if isinstance(x, str)]
-        int_ids = [x for x in win.source_event_ids if isinstance(x, int)]
-        q_events = (
-            Event.objects.filter(event_id__in=str_ids).select_related('evidence')
-            if str_ids
-            else Event.objects.filter(id__in=int_ids).select_related('evidence')
-        )
-        for ev in q_events:
-            if ev.evidence_id and ev.evidence:
-                evidence_ids.append(ev.evidence.evidence_id)
-
+    """Collect linked evidence IDs from the network window (network-only AI detection)."""
     return {
-        'reasons': reasons,
-        'event_ids': sorted(set(event_ids)),
-        'evidence_ids': sorted(set(evidence_ids)),
-        'boost': boost,
+        'reasons': [],
+        'event_ids': [],
+        'evidence_ids': [],
+        'boost': 0.0,
     }
 
 
@@ -149,11 +98,12 @@ def score_once(
     # Materialize any newly completed 10-second windows
     created_windows = build_and_persist_device_windows(window_seconds=win_secs)
 
-    unscored = list(
-        DeviceWindow.objects.filter(is_scored=False)
+    unscored = [
+        w for w in DeviceWindow.objects.filter(is_scored=False, device__device_type='network_host')
         .select_related('device')
-        .order_by('window_start', 'id')
-    )
+        .order_by('-window_start', '-id')
+        if w.source_flow_ids
+    ]
     if not unscored:
         return {
             'windows_created': len(created_windows),

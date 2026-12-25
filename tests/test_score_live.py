@@ -37,6 +37,7 @@ def test_score_live_handles_missing_models_gracefully(tmp_path):
             'icmp_ratio': 0.0, 'usb_connected_count': 0.0,
             'unique_domains': 1.0, 'http_request_count': 1.0, 'http_error_ratio': 0.0,
         },
+        source_flow_ids=['FLW-TEST0001'],
         is_scored=False,
     )
 
@@ -156,8 +157,24 @@ def test_score_live_scores_correlates_updates_health_and_preserves_pcap(tmp_path
     alert = SecurityAlert.objects.filter(affected_asset=dev.device_id).first()
     assert alert is not None
     assert alert.status == 'UNDER_REVIEW'
-    assert usb_ev.event_id in alert.linked_event_ids
+    assert usb_ev.event_id not in alert.linked_event_ids
     assert len(alert.linked_evidence_ids) >= 1  # ring pcap preserved in vault
+
+    # Non-network USB DeviceWindow must be ignored by score_once
+    usb_win = DeviceWindow.objects.create(
+        device=usb_dev,
+        window_start=anom_start,
+        window_end=anom_end,
+        window_seconds=10,
+        features=anom_win.features,
+        source_flow_ids=[],
+        source_event_ids=[usb_ev.event_id],
+        is_scored=False,
+    )
+    score_once(models_dir=models_dir, correlation_window_minutes=5)
+    usb_win.refresh_from_db()
+    assert usb_win.is_scored is False
+    assert not AIPrediction.objects.filter(event=usb_ev).exists()
 
     risk = RiskAssessment.objects.filter(asset=dev.device_id).first()
     assert risk is not None

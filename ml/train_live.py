@@ -150,12 +150,17 @@ def train_live(
     build_and_persist_device_windows(window_seconds=win_secs)
 
     if device_arg == 'all':
-        devices = list(Device.objects.all())
+        devices = list(Device.objects.filter(device_type='network_host'))
     else:
         devices = list(Device.objects.filter(device_id=device_arg))
 
     summary: Dict[str, dict] = {}
-    all_windows = list(DeviceWindow.objects.order_by('window_start'))
+    all_windows = [
+        w for w in DeviceWindow.objects.filter(device__device_type='network_host').order_by('window_start')
+        if w.source_flow_ids
+    ]
+    if not all_windows:
+        all_windows = list(DeviceWindow.objects.filter(device__device_type='network_host').order_by('window_start'))
     if not all_windows:
         return {'status': 'no_windows', 'trained_scopes': []}
 

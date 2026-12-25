@@ -52,7 +52,7 @@ forensics:
 
 dashboard:
   pagination_size: 25
-  auto_refresh_seconds: 5
+  auto_refresh_seconds: 2
 
 ml:
   window_seconds: 10
