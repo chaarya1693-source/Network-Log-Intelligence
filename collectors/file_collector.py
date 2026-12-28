@@ -15,11 +15,14 @@ Improvements in this version:
 import hashlib
 import logging
 import os
+import re
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
@@ -39,6 +42,132 @@ _MAGIC = {
     b'\x7fELF': 'elf',
     b'MZ': 'pe',             # Windows PE
 }
+
+_DEFAULT_ANDROID_WATCH_PATHS = ['/sdcard/Download', '/storage/emulated/0/Download']
+_MS_FIELD_RE = re.compile(
+    r'(?:^|,\s*)(_data|_display_name|_size|date_added|date_modified|mime_type|is_trashed)='
+)
+
+
+def _load_android_source_config() -> dict:
+    """Read collection_rules.file_monitoring.android_source from config/settings.yaml."""
+    cfg_path = Path(__file__).resolve().parent.parent / 'config' / 'settings.yaml'
+    if not cfg_path.exists():
+        return {}
+    try:
+        import yaml
+        with open(cfg_path, 'r', encoding='utf-8') as f:
+            data = yaml.safe_load(f) or {}
+        return ((data.get('collection_rules') or {}).get('file_monitoring') or {}).get('android_source') or {}
+    except Exception:
+        return {}
+
+
+def discover_adb_path(configured_path: Optional[str] = None) -> Optional[str]:
+    """Discover adb executable from config, ADB_PATH env, PATH, or Android SDK platform-tools."""
+    candidates = [
+        configured_path,
+        os.environ.get('ADB_PATH'),
+        shutil.which('adb'),
+        str(Path.home() / 'AppData' / 'Local' / 'Android' / 'Sdk' / 'platform-tools' / 'adb.exe'),
+        r'C:\platform-tools\adb.exe',
+        '/usr/bin/adb',
+    ]
+    for cand in candidates:
+        if cand and Path(cand).exists():
+            return str(cand)
+    return None
+
+
+def _run_adb(adb_path: Optional[str], args: List[str], timeout: int = 15) -> Tuple[int, str, str]:
+    """Run an ADB command capturing raw bytes and decoding safely as UTF-8 (errors='replace')."""
+    if not adb_path:
+        return 127, '', 'adb executable not found'
+    try:
+        proc = subprocess.run(
+            [adb_path, *args],
+            capture_output=True,
+            text=False,
+            timeout=timeout,
+        )
+        stdout = (proc.stdout or b'').decode('utf-8', errors='replace')
+        stderr = (proc.stderr or b'').decode('utf-8', errors='replace')
+        return int(proc.returncode), stdout, stderr
+    except subprocess.TimeoutExpired:
+        return 124, '', 'adb command timed out'
+    except Exception as exc:
+        return 1, '', str(exc)
+
+
+def _parse_adb_devices(output: str) -> List[Tuple[str, str]]:
+    """Parse `adb devices` stdout into list of (serial, state)."""
+    devices: List[Tuple[str, str]] = []
+    for raw in (output or '').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('List of devices') or line.startswith('*'):
+            continue
+        parts = line.split()
+        if len(parts) >= 2:
+            devices.append((parts[0], parts[1]))
+    return devices
+
+
+def _path_in_watch_scope(path_str: str, watch_paths: List[str]) -> bool:
+    p_low = (path_str or '').replace('\\', '/').lower()
+    for wp in watch_paths:
+        w = (wp or '').rstrip('/').lower()
+        if w and (p_low.startswith(w + '/') or p_low == w):
+            return True
+    return False
+
+
+def _parse_mediastore_rows(output: str, watch_paths: List[str]) -> Dict[str, dict]:
+    """Parse `adb shell content query` MediaStore output into {path: metadata}."""
+    items: Dict[str, dict] = {}
+    for raw in (output or '').splitlines():
+        line = raw.strip()
+        if not line.startswith('Row:'):
+            continue
+        # Strip "Row: N " prefix
+        _, _, body = line.partition(' ')
+        if body and body.split(' ', 1)[0].isdigit():
+            body = body.split(' ', 1)[1] if ' ' in body else ''
+        matches = list(_MS_FIELD_RE.finditer(body))
+        if not matches:
+            continue
+        row: Dict[str, str] = {}
+        for i, m in enumerate(matches):
+            key = m.group(1)
+            val_start = m.end()
+            val_end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+            row[key] = body[val_start:val_end].strip()
+
+        fpath = row.get('_data', '')
+        if not fpath or fpath == 'NULL' or not _path_in_watch_scope(fpath, watch_paths):
+            continue
+        name = row.get('_display_name', '')
+        if not name or name == 'NULL':
+            name = Path(fpath).name
+        if Path(name).suffix.lower() in TEMP_EXTENSIONS:
+            continue
+        try:
+            fsize = int(row.get('_size') or 0)
+        except ValueError:
+            fsize = 0
+        is_trashed = row.get('is_trashed', '0') == '1'
+        if is_trashed:
+            continue
+        items[fpath] = {
+            'file_path': fpath,
+            'filename': name,
+            'file_size': fsize,
+            'mime_type': '' if row.get('mime_type') == 'NULL' else row.get('mime_type', ''),
+            'date_added': '' if row.get('date_added') == 'NULL' else row.get('date_added', ''),
+            'date_modified': '' if row.get('date_modified') == 'NULL' else row.get('date_modified', ''),
+            'extension': Path(name).suffix.lower(),
+            'sha256': '',
+        }
+    return items
 
 
 def compute_sha256(filepath: str) -> Optional[str]:
@@ -218,6 +347,24 @@ class FileCollector(BaseCollector):
         self._preexisting: set = set()
         self._started_at: Optional[datetime] = None
 
+        android_cfg = _load_android_source_config()
+        if 'android_source_enabled' in config:
+            self._android_enabled = bool(config['android_source_enabled'])
+        else:
+            self._android_enabled = bool(android_cfg.get('enabled', True))
+        self._adb_path = discover_adb_path(config.get('adb_path') or android_cfg.get('adb_path'))
+        self._android_watch_paths: List[str] = list(
+            config.get('android_watch_paths') or android_cfg.get('watch_paths') or _DEFAULT_ANDROID_WATCH_PATHS
+        )
+        self._android_poll_seconds = float(
+            config.get('android_poll_seconds') or android_cfg.get('poll_seconds') or 10.0
+        )
+        self._android_hash_max_bytes = int(
+            (config.get('android_hash_max_mb') or android_cfg.get('hash_max_mb') or 100) * 1024 * 1024
+        )
+        self._android_inventory: Dict[str, Dict[str, dict]] = {}
+        self._android_runner = config.get('adb_runner') or _run_adb
+
     @property
     def name(self) -> str:
         return 'FileCollector'
@@ -230,11 +377,18 @@ class FileCollector(BaseCollector):
             except Exception as exc:
                 self.report_error(f"Cannot create watch directory: {exc}", exc)
                 return False
-        logger.info(f"{self.name}: watching {self._watch_dir}")
+        logger.info(
+            f"{self.name}: watching {self._watch_dir} "
+            f"(android_wireless={self._android_enabled}, adb={self._adb_path or 'not found'})"
+        )
+        if self._android_enabled and not self._adb_path:
+            logger.warning(
+                f"{self.name}: ADB executable not found. Set ADB_PATH in .env or install Android SDK platform-tools."
+            )
         return True
 
     def _collect_loop(self):
-        """Start watchdog observer and block until stopped (ignores pre-existing files)."""
+        """Start watchdog observer and optionally poll wireless ADB Android devices until stopped."""
         self._started_at = datetime.now(timezone.utc)
         try:
             self._preexisting = {
@@ -247,13 +401,216 @@ class FileCollector(BaseCollector):
         self._observer.schedule(handler, str(self._watch_dir), recursive=False)
         self._observer.start()
         logger.info(f"{self.name}: watchdog observer started")
+        last_adb_poll = 0.0
         try:
             while self._running:
+                if self._android_enabled and (time.monotonic() - last_adb_poll) >= self._android_poll_seconds:
+                    last_adb_poll = time.monotonic()
+                    try:
+                        self.poll_android_files_once()
+                    except Exception as exc:
+                        logger.warning(f"{self.name}: wireless ADB poll error: {exc}")
                 time.sleep(1)
         finally:
             self._observer.stop()
             self._observer.join()
             logger.info(f"{self.name}: watchdog observer stopped")
+
+    def _compute_device_sha256(self, serial: str, fpath: str, fsize: int) -> str:
+        """Compute SHA-256 on the Android device via sha256sum (read-only, no file pull)."""
+        if fsize > self._android_hash_max_bytes:
+            return ''
+        safe_path = fpath.replace("'", "'\\''")
+        rc, out, _ = self._android_runner(self._adb_path, ['-s', serial, 'shell', f"sha256sum '{safe_path}'"], timeout=20)
+        if rc == 0 and out:
+            token = out.strip().split()[0]
+            if len(token) == 64 and all(c in '0123456789abcdefABCDEF' for c in token):
+                return token.lower()
+        return ''
+
+    def _resolve_android_device(self, serial: str):
+        """Return (Device, stable_id) keyed on ro.serialno / android_id / wireless serial."""
+        from database_app.models import Device, DeviceIdentifier
+
+        def _prop(name: str) -> str:
+            rc, out, _ = self._android_runner(self._adb_path, ['-s', serial, 'shell', 'getprop', name], timeout=8)
+            return out.strip() if rc == 0 and out else ''
+
+        manufacturer = _prop('ro.product.manufacturer')
+        model = _prop('ro.product.model')
+        android_ver = _prop('ro.build.version.release')
+        stable = _prop('ro.serialno')
+        if not stable or stable.lower() == 'unknown':
+            rc, out, _ = self._android_runner(
+                self._adb_path, ['-s', serial, 'shell', 'settings', 'get', 'secure', 'android_id'], timeout=8
+            )
+            aid = (out or '').strip() if rc == 0 else ''
+            stable = aid if aid and aid.lower() != 'null' else serial
+
+        dev_id = f"adb:{stable}"
+        desc = f"{manufacturer} {model}".strip() or f"Android device ({serial})"
+        device, _ = Device.objects.get_or_create(
+            device_id=dev_id,
+            defaults={
+                'device_type': 'android_device',
+                'description': desc,
+                'metadata': {
+                    'manufacturer': manufacturer,
+                    'model': model,
+                    'android_version': android_ver,
+                    'last_serial': serial,
+                },
+            },
+        )
+        now_utc = datetime.now(timezone.utc)
+        DeviceIdentifier.objects.update_or_create(
+            device=device,
+            kind='adb_serial',
+            value=serial,
+            defaults={'last_seen': now_utc},
+            create_defaults={'first_seen': now_utc, 'last_seen': now_utc},
+        )
+        return device, stable
+
+    def _list_android_files(self, serial: str) -> Dict[str, dict]:
+        """Read-only inventory of watch_paths via MediaStore with `ls -1` fallback."""
+        rc, out, err = self._android_runner(
+            self._adb_path,
+            [
+                '-s', serial, 'shell', 'content', 'query',
+                '--uri', 'content://media/external/file',
+                '--projection', '_data:_display_name:_size:date_added:date_modified:mime_type:is_trashed',
+            ],
+            timeout=20,
+        )
+        if rc == 0 and out:
+            parsed = _parse_mediastore_rows(out, self._android_watch_paths)
+            if parsed:
+                return parsed
+
+        # Fallback: direct directory listing of watch_paths
+        items: Dict[str, dict] = {}
+        for wp in self._android_watch_paths:
+            safe_wp = wp.rstrip('/').replace("'", "'\\''")
+            rc2, out2, _ = self._android_runner(
+                self._adb_path, ['-s', serial, 'shell', f"ls -1p '{safe_wp}'"], timeout=15
+            )
+            if rc2 != 0 or not out2:
+                continue
+            for raw in out2.splitlines():
+                name = raw.strip()
+                if not name or name.endswith('/'):
+                    continue
+                if Path(name).suffix.lower() in TEMP_EXTENSIONS:
+                    continue
+                fpath = f"{wp.rstrip('/')}/{name}"
+                items[fpath] = {
+                    'file_path': fpath,
+                    'filename': name,
+                    'file_size': 0,
+                    'mime_type': '',
+                    'date_added': '',
+                    'date_modified': '',
+                    'extension': Path(name).suffix.lower(),
+                    'sha256': '',
+                }
+        return items
+
+    def poll_android_files_once(self) -> Dict[str, int]:
+        """Poll all ADB-connected Android phones (read-only) and ingest new/deleted file events."""
+        stats = {'devices': 0, 'added': 0, 'deleted': 0}
+        if not self._adb_path:
+            return stats
+
+        rc, out, err = self._android_runner(self._adb_path, ['devices'], timeout=10)
+        if rc != 0:
+            logger.warning(f"{self.name}: adb devices failed ({rc}): {err.strip()[:200]}")
+            return stats
+
+        candidates = _parse_adb_devices(out)
+        if not candidates:
+            logger.debug(f"{self.name}: no ADB wireless devices connected")
+            return stats
+
+        from forensics_core.ingest import ingest_event
+
+        for serial, state in candidates:
+            if state == 'unauthorized':
+                logger.warning(f"{self.name}: ADB device {serial} is unauthorized — approve USB/Wireless debugging on phone")
+                continue
+            if state == 'offline':
+                logger.warning(f"{self.name}: ADB device {serial} is offline")
+                continue
+            if state != 'device':
+                continue
+
+            stats['devices'] += 1
+            device, stable = self._resolve_android_device(serial)
+            current = self._list_android_files(serial)
+            prev = self._android_inventory.get(stable)
+
+            # First poll establishes the baseline without flooding historical files
+            if prev is None:
+                self._android_inventory[stable] = current
+                logger.info(
+                    f"{self.name}: baseline indexed {len(current)} file(s) on {device.description} ({serial})"
+                )
+                continue
+
+            obs_time = datetime.now(timezone.utc)
+            # Newly added/downloaded files
+            for fpath, info in current.items():
+                if fpath not in prev:
+                    sha = self._compute_device_sha256(serial, fpath, int(info.get('file_size') or 0))
+                    info['sha256'] = sha
+                    raw = {
+                        'event_timestamp': obs_time,
+                        'event_type': 'file_download_observed',
+                        'source': 'android_adb',
+                        'description': f"file_download_observed: {info['filename']} ({device.description})",
+                        'source_record_id': f"adb:{stable}:{fpath}:added:{int(obs_time.timestamp())}",
+                        'collector_name': self.name,
+                        'metadata': {
+                            **info,
+                            'device_serial': serial,
+                            'acquisition_method': 'adb_readonly',
+                            'confidence': 'OBSERVED',
+                        },
+                    }
+                    _, created = ingest_event(raw, device=device)
+                    if created:
+                        self._increment_events()
+                        stats['added'] += 1
+                else:
+                    # Carry forward previously computed SHA-256 so deletions retain it
+                    if not info.get('sha256') and prev[fpath].get('sha256'):
+                        info['sha256'] = prev[fpath]['sha256']
+
+            # Missing/deleted files (inferred from absence vs previous inventory)
+            for fpath, old_info in prev.items():
+                if fpath not in current:
+                    raw = {
+                        'event_timestamp': obs_time,
+                        'event_type': 'file_deleted',
+                        'source': 'android_adb',
+                        'description': f"file_deleted: {old_info['filename']} ({device.description})",
+                        'source_record_id': f"adb:{stable}:{fpath}:deleted:{int(obs_time.timestamp())}",
+                        'collector_name': self.name,
+                        'metadata': {
+                            **old_info,
+                            'device_serial': serial,
+                            'acquisition_method': 'adb_readonly',
+                            'confidence': 'INFERRED',
+                        },
+                    }
+                    _, created = ingest_event(raw, device=device)
+                    if created:
+                        self._increment_events()
+                        stats['deleted'] += 1
+
+            self._android_inventory[stable] = current
+
+        return stats
 
     def stop(self):
         super().stop()

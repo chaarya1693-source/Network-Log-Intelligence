@@ -28,6 +28,13 @@ collection_rules:
     stability_wait_seconds: 2.0
     sha256_verification: true
     monitored_extensions: [".pdf", ".txt", ".zip", ".pcap", ".pcapng", ".log", ".crdownload", ".part"]
+    android_source:
+      enabled: true
+      watch_paths:
+        - "/sdcard/Download"
+        - "/storage/emulated/0/Download"
+      poll_seconds: 10
+      hash_max_mb: 100
   usb_monitoring:
     polling_interval_seconds: 3.0
     use_windows_event_log: true

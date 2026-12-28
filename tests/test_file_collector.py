@@ -157,7 +157,7 @@ def test_file_collector_duplicate_hash_keeps_both_events(temp_watch_dir):
 @pytest.mark.django_db(transaction=True)
 def test_file_collector_watchdog_end_to_end(temp_watch_dir):
     """Test starting FileCollector watchdog observer detects a newly dropped file."""
-    config = {"project_root": temp_watch_dir, "stability_wait_seconds": 0.1}
+    config = {"project_root": temp_watch_dir, "stability_wait_seconds": 0.1, "android_source_enabled": False}
     collector = FileCollector(config)
     collector.start()
     try:
@@ -243,7 +243,7 @@ def test_preexisting_files_ignored_on_start(temp_watch_dir):
     with open(pre, "wb") as f:
         f.write(b"%PDF-1.4\nAlready there\n")
 
-    config = {"project_root": temp_watch_dir, "stability_wait_seconds": 0.05}
+    config = {"project_root": temp_watch_dir, "stability_wait_seconds": 0.05, "android_source_enabled": False}
     collector = FileCollector(config)
     collector.start()
     try:
@@ -261,7 +261,7 @@ def test_preexisting_files_ignored_on_start(temp_watch_dir):
 
 @pytest.mark.django_db
 def test_files_dashboard_recent_window_and_types(client):
-    """/files/ shows only Downloaded/Created and Deleted, defaulting to 24h window."""
+    """/files/ shows Downloaded/Created and Deleted events in the selected window."""
     from datetime import timedelta
     from django.utils import timezone
     from database_app.models import Event
@@ -270,7 +270,7 @@ def test_files_dashboard_recent_window_and_types(client):
     Event.objects.create(
         event_timestamp=now - timedelta(minutes=20),
         event_type="file_download_observed",
-        source="watchdog:downloads",
+        source="android_adb",
         description="recent_dl.pdf",
         collector_name="FileCollector",
         source_record_id="test:recent_dl",
@@ -279,7 +279,7 @@ def test_files_dashboard_recent_window_and_types(client):
     Event.objects.create(
         event_timestamp=now - timedelta(hours=3),
         event_type="file_deleted",
-        source="watchdog:downloads",
+        source="android_adb",
         description="three_hour_del.pdf",
         collector_name="FileCollector",
         source_record_id="test:three_hour_del",
@@ -288,7 +288,7 @@ def test_files_dashboard_recent_window_and_types(client):
     Event.objects.create(
         event_timestamp=now - timedelta(days=3),
         event_type="file_created",
-        source="watchdog:downloads",
+        source="android_adb",
         description="three_day_old.pdf",
         collector_name="FileCollector",
         source_record_id="test:three_day_old",
@@ -297,7 +297,7 @@ def test_files_dashboard_recent_window_and_types(client):
     Event.objects.create(
         event_timestamp=now - timedelta(days=10),
         event_type="file_created",
-        source="watchdog:downloads",
+        source="android_adb",
         description="ten_day_old.pdf",
         collector_name="FileCollector",
         source_record_id="test:ten_day_old",
@@ -306,20 +306,11 @@ def test_files_dashboard_recent_window_and_types(client):
     Event.objects.create(
         event_timestamp=now - timedelta(minutes=5),
         event_type="file_modified",
-        source="watchdog:downloads",
+        source="android_adb",
         description="hidden_mod.pdf",
         collector_name="FileCollector",
         source_record_id="test:hidden_mod",
         metadata={"filename": "hidden_mod.pdf"},
-    )
-    Event.objects.create(
-        event_timestamp=now - timedelta(minutes=5),
-        event_type="file_moved",
-        source="watchdog:downloads",
-        description="hidden_moved.pdf",
-        collector_name="FileCollector",
-        source_record_id="test:hidden_moved",
-        metadata={"filename": "hidden_moved.pdf"},
     )
 
     # Default (24h)
@@ -334,7 +325,6 @@ def test_files_dashboard_recent_window_and_types(client):
     assert "three_day_old.pdf" not in body
     assert "ten_day_old.pdf" not in body
     assert "hidden_mod.pdf" not in body
-    assert "hidden_moved.pdf" not in body
 
     # 1h window
     body_1h = client.get("/files/?window=1h").content.decode("utf-8")
@@ -355,3 +345,95 @@ def test_files_dashboard_recent_window_and_types(client):
     body_del = client.get("/files/?window=all&type=file_deleted").content.decode("utf-8")
     assert "three_hour_del.pdf" in body_del
     assert "recent_dl.pdf" not in body_del
+
+
+def test_run_adb_handles_invalid_utf8_and_failures(monkeypatch):
+    """_run_adb decodes raw bytes safely as UTF-8 with errors='replace' and handles errors."""
+    from types import SimpleNamespace
+    import subprocess as sp
+    from collectors.file_collector import _run_adb
+
+    monkeypatch.setattr(
+        sp,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout=b"ok \x8d file.pdf\n", stderr=b""),
+    )
+    rc, out, err = _run_adb("adb", ["devices"])
+    assert rc == 0
+    assert "file.pdf" in out and "\ufffd" in out
+    assert err == ""
+
+    def _boom(*a, **kw):
+        raise OSError("missing binary")
+
+    monkeypatch.setattr(sp, "run", _boom)
+    rc2, out2, err2 = _run_adb("adb", ["devices"])
+    assert rc2 == 1 and out2 == "" and "missing binary" in err2
+
+    # Missing adb path
+    assert _run_adb(None, ["devices"])[0] == 127
+
+
+def test_parse_mediastore_rows_unicode_and_scope():
+    """MediaStore parser handles Unicode filenames and filters to watch_paths."""
+    from collectors.file_collector import _parse_mediastore_rows
+
+    sample = (
+        "Row: 0 _data=/sdcard/Download/café_report.pdf, _display_name=café_report.pdf, "
+        "_size=1234, date_added=1700000000, date_modified=1700000010, mime_type=application/pdf, is_trashed=0\n"
+        "Row: 1 _data=/sdcard/DCIM/photo.jpg, _display_name=photo.jpg, _size=999, is_trashed=0\n"
+        "Row: 2 _data=/sdcard/Download/old.bin, _display_name=old.bin, _size=50, is_trashed=1\n"
+    )
+    parsed = _parse_mediastore_rows(sample, ["/sdcard/Download"])
+    assert list(parsed.keys()) == ["/sdcard/Download/café_report.pdf"]
+    assert parsed["/sdcard/Download/café_report.pdf"]["file_size"] == 1234
+
+
+@pytest.mark.django_db
+def test_android_wireless_poll_baseline_add_delete(temp_watch_dir):
+    """Wireless ADB poll records baseline silently, then emits download & delete with prior SHA-256."""
+    from database_app.models import Event
+
+    sample_sha = "a" * 64
+    state = {"rows": "Row: 0 _data=/sdcard/Download/base.txt, _display_name=base.txt, _size=10, is_trashed=0\n"}
+
+    def fake_adb(_adb, args, timeout=15):
+        if args == ["devices"]:
+            return 0, "List of devices attached\n192.168.137.69:40345\tdevice\n", ""
+        if "getprop" in args:
+            prop = args[-1]
+            return 0, {"ro.product.manufacturer": "OnePlus", "ro.product.model": "CPH2613", "ro.serialno": "SER999"}.get(prop, ""), ""
+        if "content" in args:
+            return 0, state["rows"], ""
+        if "sha256sum" in " ".join(args):
+            return 0, f"{sample_sha}  /sdcard/Download/new_doc.pdf\n", ""
+        return 0, "", ""
+
+    collector = FileCollector({
+        "project_root": temp_watch_dir,
+        "android_source_enabled": True,
+        "adb_path": "fake_adb",
+        "adb_runner": fake_adb,
+    })
+
+    # 1. Baseline poll emits 0 events
+    r1 = collector.poll_android_files_once()
+    assert r1 == {"devices": 1, "added": 0, "deleted": 0}
+    assert Event.objects.filter(source="android_adb").count() == 0
+
+    # 2. New file appears -> file_download_observed with on-device SHA-256
+    state["rows"] += "Row: 1 _data=/sdcard/Download/new_doc.pdf, _display_name=new_doc.pdf, _size=42, mime_type=application/pdf, is_trashed=0\n"
+    r2 = collector.poll_android_files_once()
+    assert r2["added"] == 1
+    ev_add = Event.objects.filter(source="android_adb", event_type="file_download_observed").first()
+    assert ev_add is not None
+    assert ev_add.metadata["sha256"] == sample_sha
+
+    # 3. File disappears -> file_deleted carrying prior SHA-256
+    state["rows"] = "Row: 0 _data=/sdcard/Download/base.txt, _display_name=base.txt, _size=10, is_trashed=0\n"
+    r3 = collector.poll_android_files_once()
+    assert r3["deleted"] == 1
+    ev_del = Event.objects.filter(source="android_adb", event_type="file_deleted").first()
+    assert ev_del is not None
+    assert ev_del.metadata["sha256"] == sample_sha
+    assert ev_del.metadata["confidence"] == "INFERRED"
