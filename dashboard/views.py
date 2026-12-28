@@ -37,14 +37,23 @@ def login_view(request):
         return redirect(safe_next or 'overview')
 
     error_message = ''
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method == 'POST':
         username = (request.POST.get('username') or '').strip()
         password = request.POST.get('password') or ''
         user = authenticate(request=request, username=username, password=password)
         if user is not None:
             login(request, user)
+            target = safe_next or '/'
+            if is_ajax:
+                return JsonResponse({'ok': True, 'redirect_url': target})
             return redirect(safe_next or 'overview')
         error_message = 'Invalid username or password.'
+        if is_ajax:
+            return JsonResponse({
+                'ok': False,
+                'error': 'UNAUTHORIZED ACCESS // CREDENTIAL SIGNATURE REJECTED',
+            }, status=401)
 
     return render(request, 'dashboard/login.html', {
         'error_message': error_message,
@@ -879,13 +888,158 @@ def prediction_review(request, prediction_id: str):
 
     pred = get_object_or_404(AIPrediction, prediction_id=prediction_id)
     new_status = request.POST.get('status', '')
-    reviewer = (request.POST.get('reviewed_by') or 'investigator').strip()
+    reviewer = (
+        request.user.username
+        if request.user.is_authenticated
+        else (request.POST.get('reviewed_by') or 'investigator').strip()
+    )
     if new_status in ('confirmed', 'dismissed', 'escalated'):
         pred.status = new_status
         pred.reviewed_by = reviewer
         pred.reviewed_at = dj_tz.now()
         pred.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
-        messages.success(request, f"Prediction {pred.prediction_id} marked {new_status} by {reviewer}.")
+        label_txt = 'marked normal (dismissed)' if new_status == 'dismissed' else f'marked {new_status}'
+        messages.success(request, f"Prediction {pred.prediction_id} {label_txt} by {reviewer}.")
     else:
         messages.error(request, f"Invalid status: {new_status!r}")
+    raw_next = (request.POST.get('next') or '').strip()
+    if raw_next and url_has_allowed_host_and_scheme(
+        raw_next, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(raw_next)
     return redirect('ai_analysis')
+
+
+def anomalous_events(request):
+    """
+    /anomalies/ -- Dedicated tab listing anomalous network events with
+    plain-English explanations, understandable tags, anomaly category, and
+    high-weightage prioritization for DoS/DDoS and attack indicators.
+    Real DB records only; never fabricates data.
+    """
+    from django.core.paginator import Paginator
+    from database_app.models import AIPrediction
+    from ml.anomaly_classifier import ANOMALY_TYPES, classify_anomaly
+
+    type_filter = (request.GET.get('type') or '').strip()
+    severity_filter = (request.GET.get('severity') or '').strip().lower()
+    device_query = (request.GET.get('device') or '').strip()
+    sort_by = (request.GET.get('sort') or 'priority').strip().lower()
+    include_idle = request.GET.get('include_idle') == '1'
+    show_dismissed = request.GET.get('show_dismissed') == '1'
+
+    qs = (
+        AIPrediction.objects.filter(label='SUSPICIOUS')
+        .select_related('flow', 'event')
+        .order_by('-created_at')
+    )
+    if not show_dismissed:
+        qs = qs.exclude(status='dismissed')
+
+    records = []
+    dos_count = 0
+    high_count = 0
+    attack_count = 0
+    affected_devices = set()
+    type_counts = {}
+
+    for pred in qs:
+        exp = pred.explanation if isinstance(pred.explanation, dict) else {}
+        feats = pred.features if isinstance(pred.features, dict) else {}
+        ens_pct = float(exp.get('ensemble_percentile') or pred.score or 0.0)
+        per_model = exp.get('per_model_percentile') if isinstance(exp.get('per_model_percentile'), dict) else None
+        top_feats = exp.get('top_features') if isinstance(exp.get('top_features'), dict) else None
+
+        info = classify_anomaly(
+            feats,
+            ensemble_percentile=ens_pct,
+            per_model_percentile=per_model,
+            top_features=top_feats,
+        )
+
+        # Hide empty/zero-flow legacy artifacts by default so users see real network anomalies
+        if info['is_zero_activity'] and not include_idle:
+            continue
+
+        dev_id = str(exp.get('device_id') or (pred.flow.device.device_id if pred.flow and pred.flow.device_id else 'unknown'))
+        src_ip = pred.flow.src_ip if pred.flow else ''
+        dst_ip = pred.flow.dst_ip if pred.flow else ''
+
+        type_counts[info['anomaly_type']] = type_counts.get(info['anomaly_type'], 0) + 1
+        if info['is_dos_pattern']:
+            dos_count += 1
+        if info['is_attack_pattern']:
+            attack_count += 1
+        if info['severity'] == 'high':
+            high_count += 1
+        affected_devices.add(dev_id)
+
+        if type_filter and info['anomaly_type'] != type_filter:
+            continue
+        if severity_filter and info['severity'] != severity_filter:
+            continue
+        if device_query:
+            hay = f"{dev_id} {src_ip} {dst_ip} {' '.join(info['tags'])} {info['anomaly_type']}".lower()
+            if device_query.lower() not in hay:
+                continue
+
+        records.append({
+            'prediction': pred,
+            'prediction_id': pred.prediction_id,
+            'timestamp': pred.created_at,
+            'device_id': dev_id,
+            'src_ip': src_ip,
+            'dst_ip': dst_ip,
+            'anomaly_type': info['anomaly_type'],
+            'tags': info['tags'],
+            'is_dos_pattern': info['is_dos_pattern'],
+            'is_attack_pattern': info['is_attack_pattern'],
+            'attack_boost': info['attack_boost'],
+            'ensemble_percentile': ens_pct,
+            'priority_score': info['priority_score'],
+            'severity': info['severity'],
+            'why': info['why'],
+            'agreeing_models': info['agreeing_models'],
+            'total_models': info['total_models'],
+            'flows_per_sec': feats.get('flows_per_sec', 0.0),
+            'bytes_per_sec': feats.get('bytes_per_sec', 0.0),
+            'syn_count': int(float(feats.get('syn_count') or 0.0)),
+            'unique_dst_ports': int(float(feats.get('unique_dst_ports') or 0.0)),
+            'rst_pct': round(float(feats.get('failed_or_rst_ratio') or 0.0) * 100.0, 1),
+            'status': pred.status,
+        })
+
+    if sort_by == 'newest':
+        records.sort(key=lambda r: r['timestamp'], reverse=True)
+    else:
+        # Default: highest weighted priority (DoS/DDoS and attacks rise to the top), then newest
+        records.sort(key=lambda r: (r['priority_score'], r['timestamp']), reverse=True)
+
+    paginator = Paginator(records, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    type_breakdown = sorted(
+        [{'name': k, 'count': v} for k, v in type_counts.items()],
+        key=lambda x: x['count'],
+        reverse=True,
+    )
+
+    return render(request, 'dashboard/anomalies.html', {
+        'page_name': 'anomalies',
+        'page_obj': page_obj,
+        'anomaly_types': ANOMALY_TYPES,
+        'type_breakdown': type_breakdown,
+        'total_anomalies': sum(type_counts.values()),
+        'filtered_count': len(records),
+        'dos_count': dos_count,
+        'attack_count': attack_count,
+        'high_count': high_count,
+        'device_count': len(affected_devices),
+        'type_filter': type_filter,
+        'severity_filter': severity_filter,
+        'device_query': device_query,
+        'sort_by': sort_by,
+        'include_idle': include_idle,
+        'show_dismissed': show_dismissed,
+    })
+

@@ -87,7 +87,7 @@ def score_once(
 ) -> Dict[str, Any]:
     """Run one scoring pass over completed unscored DeviceWindows."""
     cfg = _load_ml_config()
-    win_secs = int(window_seconds or cfg.get('window_seconds', 10))
+    win_secs = int(window_seconds or cfg.get('window_seconds', 30))
     corr_mins = int(correlation_window_minutes or cfg.get('correlation_window_minutes', 5))
     ensemble_method = str(cfg.get('ensemble_method', 'mean'))
     f1_floor = float(cfg.get('ensemble_f1_floor', 0.2))
@@ -95,11 +95,15 @@ def score_once(
     eval_weights = load_eval_weights(eval_report_path, f1_floor=f1_floor)
     resolved_models_dir = Path(models_dir or (BASE_DIR / cfg.get('models_dir', 'ml/saved_models')))
 
-    # Materialize any newly completed 10-second windows
+    # Materialize any newly completed detection windows (30s default; capture stays <10s)
     created_windows = build_and_persist_device_windows(window_seconds=win_secs)
 
     unscored = [
-        w for w in DeviceWindow.objects.filter(is_scored=False, device__device_type='network_host')
+        w for w in DeviceWindow.objects.filter(
+            is_scored=False,
+            window_seconds=win_secs,
+            device__device_type='network_host',
+        )
         .select_related('device')
         .order_by('-window_start', '-id')
         if w.source_flow_ids
@@ -142,7 +146,7 @@ def score_once(
             continue
 
         vec = window_dict_to_vector(win.features or {})
-        res = ensemble.score_windows([vec])[0]
+        res = ensemble.score_windows([vec], feature_dicts=[win.features or {}])[0]
 
         flow_ids = list(win.source_flow_ids or [])
         event_ids = list(win.source_event_ids or [])
@@ -173,13 +177,23 @@ def score_once(
             event=first_event,
             flow=first_flow,
             features=win.features or {},
-            score=round(float(res['ensemble_percentile']), 4),
+            score=round(float(res['priority_score'] if res['is_anomalous'] else res['ensemble_percentile']), 4),
             label='SUSPICIOUS' if res['is_anomalous'] else 'NORMAL',
             explanation={
                 'per_model_raw': res['per_model_raw'],
                 'per_model_percentile': res['per_model_percentile'],
                 'top_features': res['top_features'],
                 'reason': res['reason'],
+                'anomaly_type': res['anomaly_type'],
+                'tags': res['tags'],
+                'is_attack_pattern': res['is_attack_pattern'],
+                'is_dos_pattern': res['is_dos_pattern'],
+                'attack_boost': res['attack_boost'],
+                'priority_score': res['priority_score'],
+                'ensemble_percentile': res['ensemble_percentile'],
+                'severity': res['severity'],
+                'agreeing_models': res['agreeing_models'],
+                'total_models': res['total_models'],
                 'source_flow_ids': flow_ids,
                 'source_event_ids': event_ids,
                 'device_id': dev_id,
@@ -196,16 +210,16 @@ def score_once(
 
         if res['is_anomalous']:
             corr = _find_correlated_events(win, corr_mins)
-            risk_score = min(100.0, round(float(res['ensemble_percentile']) + corr['boost'], 2))
-            risk_level = 'high' if risk_score >= 80.0 else ('medium' if risk_score >= 50.0 else 'low')
-            severity = 'high' if (risk_score >= 90.0 or corr['reasons']) else 'medium'
+            risk_score = min(100.0, round(float(res['priority_score']) + corr['boost'], 2))
+            risk_level = res['severity']
+            severity = 'high' if (res['is_dos_pattern'] or risk_score >= 82.0 or corr['reasons']) else ('medium' if risk_score >= 58.0 else 'low')
 
-            reason_parts = [res['reason']] + corr['reasons']
-            full_reason = ' | '.join(reason_parts) + ' (indicator requiring human examination)'
+            reason_parts = [f"[{res['anomaly_type']}] {res['reason']}"] + corr['reasons']
+            full_reason = ' | '.join(reason_parts)
 
             risk = RiskAssessment.objects.create(
                 asset=dev_id,
-                detector='AnomalyEnsemble+Correlation',
+                detector='AnomalyEnsemble+Classifier',
                 score=risk_score,
                 level=risk_level,
                 factors=(
@@ -217,6 +231,7 @@ def score_once(
                         )
                         for f in res['top_features']
                     ]
+                    + [{'anomaly_type': res['anomaly_type'], 'tags': res['tags'], 'attack_boost': res['attack_boost']}]
                     + [{'correlation_rule': r} for r in corr['reasons']]
                 ),
                 linked_evidence_ids=corr['evidence_ids'],
@@ -224,13 +239,18 @@ def score_once(
             )
 
             alert = SecurityAlert.objects.create(
-                alert_type='LIVE_ANOMALY_INDICATOR',
+                alert_type=res.get('alert_type', 'LIVE_ANOMALY_INDICATOR'),
                 detector='AnomalyEnsemble',
                 severity=severity,
                 reason=full_reason,
                 affected_asset=dev_id,
                 metrics={
                     'ensemble_percentile': res['ensemble_percentile'],
+                    'priority_score': res['priority_score'],
+                    'anomaly_type': res['anomaly_type'],
+                    'tags': res['tags'],
+                    'is_dos_pattern': res['is_dos_pattern'],
+                    'attack_boost': res['attack_boost'],
                     'per_model_percentile': res['per_model_percentile'],
                     'features': win.features,
                     'source_flow_ids': flow_ids,

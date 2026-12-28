@@ -59,13 +59,17 @@ class AnomalyEnsemble:
         self,
         models: List[BaseAnomalyModel],
         weights: Optional[Dict[str, float]] = None,
-        threshold_percentile: float = 95.0,
+        threshold_percentile: float = 99.0,
         f1_floor: float = 0.0,
+        min_agree_models: int = 3,
+        agree_percentile: float = 92.0,
     ):
         self.models = models
         self.weights = weights or {}
         self.threshold_percentile = threshold_percentile
         self.f1_floor = float(f1_floor)
+        self.min_agree_models = int(min_agree_models)
+        self.agree_percentile = float(agree_percentile)
 
     def _active_models_and_weights(self) -> List[tuple]:
         if not self.weights:
@@ -80,19 +84,22 @@ class AnomalyEnsemble:
             return [(m, 1.0) for m in self.models]
         return selected
 
-    def score_windows(self, X: List[List[float]]) -> List[dict]:
+    def score_windows(
+        self,
+        X: List[List[float]],
+        feature_dicts: Optional[List[Dict[str, float]]] = None,
+    ) -> List[dict]:
         """
         Score each row in X across active models.
-        Returns list of dicts with:
-          - per_model_raw: {model_name: raw_score}
-          - per_model_percentile: {model_name: 0..100}
-          - ensemble_percentile: combined percentile (0..100)
-          - is_anomalous: bool (>= threshold_percentile)
-          - top_features: {feature_name: |z_score|}
-          - reason: human-readable indicator string
+        Uses a higher default threshold (99th pct), multi-model consensus,
+        and high weightage for DoS/DDoS and explicit attack patterns to cut
+        false positives on normal baseline traffic.
         """
         if not X or not self.models:
             return []
+
+        from ml.anomaly_classifier import classify_anomaly
+        from ml.behavior import WINDOW_FEATURE_NAMES
 
         active = self._active_models_and_weights()
         active_names = {m.model_name for m, _ in active}
@@ -111,19 +118,41 @@ class AnomalyEnsemble:
                 per_raw[m.model_name] = s
                 per_pct[m.model_name] = pct
 
+            agreeing = 0
             for m, w in active:
-                weighted_sum += w * per_pct[m.model_name]
+                p = per_pct[m.model_name]
+                weighted_sum += w * p
                 total_w += w
+                if p >= self.agree_percentile:
+                    agreeing += 1
 
             ens_pct = round(weighted_sum / max(total_w, 1e-6), 2)
             top_feats = active[0][0].explain(row, top_k=3)
-            feat_str = ', '.join(f"{k} (z={v:.2f})" for k, v in top_feats.items())
-            is_anom = ens_pct >= self.threshold_percentile
-            reason = (
-                f"Ensemble anomaly percentile {ens_pct:.1f}% "
-                f"(threshold {self.threshold_percentile:.1f}%, models={len(active_names)}); "
-                f"top deviating features: {feat_str}. Indicator requiring human review."
+
+            feat_dict = (
+                feature_dicts[i]
+                if feature_dicts is not None and i < len(feature_dicts)
+                else {name: float(row[idx]) for idx, name in enumerate(WINDOW_FEATURE_NAMES) if idx < len(row)}
             )
+            cls_info = classify_anomaly(
+                feat_dict,
+                ensemble_percentile=ens_pct,
+                per_model_percentile=per_pct,
+                top_features=top_feats,
+            )
+
+            # Never flag empty/idle windows or harmless first-visit HTTPS/CDN bursts.
+            if cls_info['is_zero_activity'] or cls_info.get('is_benign_web_burst'):
+                is_anom = False
+            elif cls_info['is_dos_pattern'] and ens_pct >= 70.0:
+                # High weightage for DoS/DDoS / flood indicators
+                is_anom = True
+            elif cls_info['is_attack_pattern'] and cls_info['attack_signal'] >= 55.0 and ens_pct >= 80.0:
+                is_anom = True
+            else:
+                req_agree = min(self.min_agree_models, len(active))
+                is_anom = ens_pct >= self.threshold_percentile and agreeing >= req_agree
+
             results.append({
                 'per_model_raw': per_raw,
                 'per_model_percentile': per_pct,
@@ -131,7 +160,17 @@ class AnomalyEnsemble:
                 'ensemble_percentile': ens_pct,
                 'is_anomalous': is_anom,
                 'top_features': top_feats,
-                'reason': reason,
+                'reason': cls_info['why'],
+                'anomaly_type': cls_info['anomaly_type'],
+                'tags': cls_info['tags'],
+                'is_attack_pattern': cls_info['is_attack_pattern'],
+                'is_dos_pattern': cls_info['is_dos_pattern'],
+                'attack_boost': cls_info['attack_boost'],
+                'priority_score': cls_info['priority_score'],
+                'severity': cls_info['severity'],
+                'alert_type': cls_info['alert_type'],
+                'agreeing_models': agreeing,
+                'total_models': len(active),
             })
 
         return results

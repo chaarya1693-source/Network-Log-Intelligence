@@ -93,18 +93,21 @@ def _classify_usb_device_type(
 
 def enumerate_windows_usb_devices(
     command_runner: Optional[Callable[[List[str]], subprocess.CompletedProcess]] = None,
-) -> List[Dict[str, str]]:
+) -> Optional[List[Dict[str, str]]]:
     """
-    Enumerate currently attached Windows USB devices via PowerShell CIM
+    Enumerate currently attached Windows USB devices via targeted PowerShell CIM
     (Win32_PnPEntity + Win32_DiskDrive), returning normalized metadata dicts.
+    Returns None on timeout/error so callers do NOT treat a failed scan as all
+    devices being unplugged.
     """
     ps_script = (
         "$ErrorActionPreference='SilentlyContinue';"
         "$disks = @{};"
-        "Get-CimInstance Win32_DiskDrive -Filter \"InterfaceType='USB'\" | ForEach-Object {"
+        "Get-CimInstance Win32_DiskDrive -Filter \"InterfaceType='USB'\" -Property PNPDeviceID,Model,MediaType,SerialNumber | ForEach-Object {"
         "  if ($_.PNPDeviceID) { $disks[$_.PNPDeviceID] = @{ Model=$_.Model; MediaType=$_.MediaType; Serial=$_.SerialNumber } }"
         "};"
-        "$devs = Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -like 'USB*' -and $_.Present -eq $true } | ForEach-Object {"
+        "$devs = Get-CimInstance Win32_PnPEntity -Filter \"PNPDeviceID LIKE 'USB%' AND Present=True\" "
+        "-Property PNPDeviceID,HardwareID,Name,Manufacturer,PNPClass,Service,Status | ForEach-Object {"
         "  $hw = if ($_.HardwareID -and $_.HardwareID.Count -gt 0) { $_.HardwareID[0] } else { $_.PNPDeviceID };"
         "  [PSCustomObject]@{"
         "    PNPDeviceID = $_.PNPDeviceID;"
@@ -119,16 +122,17 @@ def enumerate_windows_usb_devices(
         "@{ devices = @($devs); disks = $disks } | ConvertTo-Json -Depth 4 -Compress"
     )
     runner = command_runner or (
-        lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=12)
     )
     try:
         res = runner(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps_script])
         if res.returncode != 0 or not (res.stdout or '').strip():
-            return []
+            logger.debug("USBCollector: CIM enumeration returned empty/non-zero; keeping previous state")
+            return None
         payload = json.loads(res.stdout)
     except Exception as exc:
-        logger.debug(f"USBCollector: CIM enumeration skipped: {exc}")
-        return []
+        logger.debug(f"USBCollector: CIM enumeration skipped (keeping previous state): {exc}")
+        return None
 
     raw_devs = payload.get('devices') or []
     if isinstance(raw_devs, dict):
@@ -269,11 +273,15 @@ class USBCollector(BaseCollector):
         enumerator: Optional[Callable[[], List[Dict[str, str]]]] = None,
     ):
         super().__init__(config)
-        self._poll_interval = config.get('usb_poll_interval_seconds', config.get('polling_interval_seconds', 3))
+        self._poll_interval = float(config.get('usb_poll_interval_seconds', config.get('polling_interval_seconds', 1.5)))
         self._seen_record_ids: set = set()
         self._last_record_number = 0
         self._enumerator = enumerator or enumerate_windows_usb_devices
         self._connected_devices: Dict[str, Dict[str, str]] = {}
+        self._miss_counts: Dict[str, int] = {}
+        self._last_event_ts: Dict[Tuple[str, str], datetime] = {}
+        self._debounce_seconds = float(config.get('event_debounce_seconds', 15.0))
+        self._miss_threshold = int(config.get('disconnect_miss_threshold', 2))
         self._baseline_loaded = False
 
     @property
@@ -317,14 +325,29 @@ class USBCollector(BaseCollector):
         self._bootstrap_connected_state()
         ts = now or datetime.now(timezone.utc)
         current_list = self._enumerator()
+
+        # If enumeration failed/timed out (None), NEVER falsely disconnect everything.
+        if current_list is None:
+            return {'connected': 0, 'disconnected': 0, 'active': len(self._connected_devices)}
+
         current_map = {d['device_id']: d for d in current_list if d.get('device_id')}
 
         connected_count = 0
         disconnected_count = 0
 
-        # Detect newly connected devices
+        # Detect newly connected devices (and reset miss counter for present ones)
         for dev_id, info in current_map.items():
+            self._miss_counts.pop(dev_id, None)
             if dev_id not in self._connected_devices:
+                last_conn = self._last_event_ts.get((dev_id, 'usb_connected'))
+                if last_conn is not None and (ts - last_conn).total_seconds() < self._debounce_seconds:
+                    # Keep tracked without spamming a duplicate connect event
+                    info_copy = dict(info)
+                    info_copy['connected_at'] = ts.isoformat()
+                    self._connected_devices[dev_id] = info_copy
+                    continue
+                self._last_event_ts[(dev_id, 'usb_connected')] = ts
+
                 record_ts = int(ts.timestamp() * 1000)
                 info_copy = dict(info)
                 info_copy['connected_at'] = ts.isoformat()
@@ -357,10 +380,22 @@ class USBCollector(BaseCollector):
                 )
                 connected_count += 1
 
-        # Detect disconnected devices
-        removed_ids = [dev_id for dev_id in list(self._connected_devices.keys()) if dev_id not in current_map]
-        for dev_id in removed_ids:
+        # Detect disconnected devices (require consecutive misses to suppress transient CIM glitches)
+        missing_ids = [dev_id for dev_id in list(self._connected_devices.keys()) if dev_id not in current_map]
+        for dev_id in missing_ids:
+            misses = self._miss_counts.get(dev_id, 0) + 1
+            self._miss_counts[dev_id] = misses
+            if misses < self._miss_threshold:
+                continue
+
+            self._miss_counts.pop(dev_id, None)
             prev = self._connected_devices.pop(dev_id)
+
+            last_disc = self._last_event_ts.get((dev_id, 'usb_disconnected'))
+            if last_disc is not None and (ts - last_disc).total_seconds() < self._debounce_seconds:
+                continue
+            self._last_event_ts[(dev_id, 'usb_disconnected')] = ts
+
             record_ts = int(ts.timestamp() * 1000)
             duration_s = None
             if prev.get('connected_at'):

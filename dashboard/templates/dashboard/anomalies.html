@@ -1,0 +1,262 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Anomalous Events — Pramanex{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-3">
+  <div>
+    <h4 class="mb-1 fw-bold">
+      <i class="bi bi-exclamation-diamond-fill text-danger me-2"></i>Anomalous Events
+    </h4>
+    <p class="text-muted small mb-0">
+      Unsupervised anomaly indicators prioritized with elevated weightage for DoS/DDoS and active attack patterns. All entries require human review.
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'ai_analysis' %}" class="btn btn-sm btn-outline-info">
+      <i class="bi bi-cpu-fill me-1"></i>AI Analysis
+    </a>
+    <a href="{% url 'network' %}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-wifi me-1"></i>Network Flows
+    </a>
+  </div>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small text-uppercase mb-1">Active Anomalies</div>
+      <div class="metric-value metric-cyan">{{ total_anomalies }}</div>
+      <div class="text-muted small">Showing {{ filtered_count }} matching filter</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small text-uppercase mb-1">DoS / DDoS Indicators</div>
+      <div class="metric-value metric-red">{{ dos_count }}</div>
+      <div class="text-muted small">High weightage (+25 to +30 boost)</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small text-uppercase mb-1">High Severity</div>
+      <div class="metric-value metric-orange">{{ high_count }}</div>
+      <div class="text-muted small">{{ attack_count }} total attack-pattern hits</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="stat-card p-3 h-100">
+      <div class="text-muted small text-uppercase mb-1">Affected Devices</div>
+      <div class="metric-value metric-purple">{{ device_count }}</div>
+      <div class="text-muted small">Unique network hosts</div>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Anomaly Type Chips -->
+{% if type_breakdown %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <span class="text-muted small text-uppercase me-1" style="letter-spacing:0.6px;">Categories:</span>
+  <a href="?severity={{ severity_filter }}&amp;device={{ device_query }}&amp;sort={{ sort_by }}"
+     class="badge rounded-pill text-decoration-none {% if not type_filter %}bg-info text-dark{% else %}bg-dark border border-secondary text-light{% endif %} px-3 py-2">
+    All ({{ total_anomalies }})
+  </a>
+  {% for item in type_breakdown %}
+  <a href="?type={{ item.name|urlencode }}&amp;severity={{ severity_filter }}&amp;device={{ device_query }}&amp;sort={{ sort_by }}"
+     class="badge rounded-pill text-decoration-none {% if type_filter == item.name %}bg-danger text-white{% else %}bg-dark border border-secondary text-light{% endif %} px-3 py-2">
+    {{ item.name }} ({{ item.count }})
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- Filter Bar -->
+<div class="card mb-4">
+  <div class="card-body py-3">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small text-muted mb-1">Anomaly Type</label>
+        <select name="type" class="form-select form-select-sm">
+          <option value="">All Types</option>
+          {% for t in anomaly_types %}
+          <option value="{{ t }}" {% if type_filter == t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small text-muted mb-1">Severity</label>
+        <select name="severity" class="form-select form-select-sm">
+          <option value="">All</option>
+          <option value="high" {% if severity_filter == 'high' %}selected{% endif %}>High</option>
+          <option value="medium" {% if severity_filter == 'medium' %}selected{% endif %}>Medium</option>
+          <option value="low" {% if severity_filter == 'low' %}selected{% endif %}>Low</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small text-muted mb-1">Search Device / IP / Tag</label>
+        <input type="text" name="device" value="{{ device_query }}" class="form-control form-control-sm" placeholder="e.g. 192.168.137 or SYN">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small text-muted mb-1">Sort By</label>
+        <select name="sort" class="form-select form-select-sm">
+          <option value="priority" {% if sort_by != 'newest' %}selected{% endif %}>Attack Priority</option>
+          <option value="newest" {% if sort_by == 'newest' %}selected{% endif %}>Newest First</option>
+        </select>
+      </div>
+      <div class="col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-sm btn-outline-info flex-grow-1">
+          <i class="bi bi-funnel me-1"></i>Filter
+        </button>
+        <a href="{% url 'anomalies' %}" class="btn btn-sm btn-outline-secondary" title="Reset filters">
+          <i class="bi bi-arrow-counterclockwise"></i>
+        </a>
+      </div>
+      <div class="col-12 mt-2 d-flex flex-wrap gap-3">
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" name="show_dismissed" value="1" id="showDismissed" {% if show_dismissed %}checked{% endif %}>
+          <label class="form-check-label small text-muted" for="showDismissed">Show dismissed (marked normal)</label>
+        </div>
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" name="include_idle" value="1" id="includeIdle" {% if include_idle %}checked{% endif %}>
+          <label class="form-check-label small text-muted" for="includeIdle">Include legacy zero-traffic/empty windows</label>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Anomalous Events Table -->
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center py-2 px-3">
+    <span class="fw-semibold small text-uppercase" style="letter-spacing:0.6px;">
+      <i class="bi bi-shield-exclamation text-danger me-1"></i>Detected Anomaly Indicators
+    </span>
+    <span class="badge bg-dark border border-secondary text-muted">{{ filtered_count }} events</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 forensic-table">
+      <thead>
+        <tr>
+          <th style="min-width:130px;">Time</th>
+          <th style="min-width:155px;">Device / Flow</th>
+          <th style="min-width:165px;">Anomaly Type</th>
+          <th style="min-width:105px;">Priority</th>
+          <th style="min-width:200px;">Tags</th>
+          <th style="min-width:300px;">Why Detected</th>
+          <th style="min-width:125px;">Key Metrics</th>
+          <th style="min-width:140px;">Review / Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in page_obj %}
+        <tr>
+          <td class="small text-muted" style="font-variant-numeric:tabular-nums;">
+            {{ row.timestamp|date:"Y-m-d" }}<br>{{ row.timestamp|date:"H:i:s" }}
+          </td>
+          <td class="small">
+            <div class="fw-semibold text-light text-truncate" style="max-width:160px;" title="{{ row.device_id }}">{{ row.device_id }}</div>
+            {% if row.src_ip %}
+            <div class="text-muted" style="font-size:0.74rem;">{{ row.src_ip }} → {{ row.dst_ip }}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.is_dos_pattern %}
+              <span class="badge bg-danger text-white mb-1">{{ row.anomaly_type }}</span>
+            {% elif row.is_attack_pattern %}
+              <span class="badge bg-warning text-dark mb-1">{{ row.anomaly_type }}</span>
+            {% else %}
+              <span class="badge bg-secondary text-white mb-1">{{ row.anomaly_type }}</span>
+            {% endif %}
+            {% if row.attack_boost > 0 %}
+            <div class="text-muted" style="font-size:0.7rem;">Attack weight +{{ row.attack_boost|floatformat:0 }}</div>
+            {% endif %}
+          </td>
+          <td>
+            <div class="fw-bold {% if row.severity == 'high' %}text-danger{% elif row.severity == 'medium' %}text-warning{% else %}text-info{% endif %}">
+              {{ row.priority_score|floatformat:1 }}
+            </div>
+            <div class="small text-muted" style="font-size:0.7rem;">
+              <span class="text-uppercase">{{ row.severity }}</span> · p{{ row.ensemble_percentile|floatformat:0 }}
+            </div>
+          </td>
+          <td>
+            <div class="d-flex flex-wrap gap-1">
+              {% for tag in row.tags %}
+              <span class="badge rounded-pill {% if 'DoS' in tag or 'SYN' in tag or 'Flood' in tag %}bg-danger bg-opacity-25 text-danger border border-danger border-opacity-50{% elif 'Scan' in tag or 'Sweep' in tag or 'Recon' in tag or 'HTTP' in tag %}bg-warning bg-opacity-25 text-warning border border-warning border-opacity-50{% else %}bg-info bg-opacity-10 text-info border border-info border-opacity-25{% endif %}" style="font-size:0.68rem;">
+                {{ tag }}
+              </span>
+              {% endfor %}
+            </div>
+          </td>
+          <td class="small text-light" style="line-height:1.4;">
+            {{ row.why }}
+            {% if row.total_models > 0 %}
+            <div class="text-muted mt-1" style="font-size:0.7rem;">
+              Model agreement: {{ row.agreeing_models }}/{{ row.total_models }} models ≥ 90th pct
+            </div>
+            {% endif %}
+          </td>
+          <td class="small text-muted" style="font-variant-numeric:tabular-nums;font-size:0.74rem;">
+            <div>{{ row.flows_per_sec|floatformat:1 }} flows/s</div>
+            <div>SYN: {{ row.syn_count }} · RST: {{ row.rst_pct }}%</div>
+            <div>Ports: {{ row.unique_dst_ports }}</div>
+          </td>
+          <td>
+            <div class="mb-1">
+              <span class="badge {% if row.status == 'confirmed' %}bg-danger{% elif row.status == 'dismissed' %}bg-secondary{% elif row.status == 'escalated' %}bg-warning text-dark{% else %}bg-dark border border-info text-info{% endif %}">
+                {% if row.status == 'dismissed' %}Normal (Dismissed){% else %}{{ row.status|title }}{% endif %}
+              </span>
+            </div>
+            <div class="d-flex gap-1">
+              {% if row.status != 'dismissed' %}
+              <form method="post" action="{% url 'prediction_review' row.prediction_id %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="status" value="dismissed">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size:0.68rem;" title="Mark as normal (dismiss false positive)">
+                  <i class="bi bi-check-lg"></i> Normal
+                </button>
+              </form>
+              {% endif %}
+              {% if row.status != 'confirmed' %}
+              <form method="post" action="{% url 'prediction_review' row.prediction_id %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="status" value="confirmed">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size:0.68rem;" title="Confirm as anomaly">
+                  <i class="bi bi-exclamation-lg"></i> Confirm
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="8" class="empty-state">
+            <i class="bi bi-shield-check display-6 text-success d-block mb-2"></i>
+            <div class="fw-semibold text-light mb-1">No anomalous events match the current filter</div>
+            <div class="small">Normal baseline traffic is excluded from this tab.</div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.has_other_pages %}
+  <div class="card-footer d-flex justify-content-between align-items-center py-2 px-3">
+    <span class="small text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <div class="btn-group btn-group-sm">
+      {% if page_obj.has_previous %}
+      <a class="btn btn-outline-info" href="?page={{ page_obj.previous_page_number }}&amp;type={{ type_filter|urlencode }}&amp;severity={{ severity_filter }}&amp;device={{ device_query|urlencode }}&amp;sort={{ sort_by }}{% if include_idle %}&amp;include_idle=1{% endif %}{% if show_dismissed %}&amp;show_dismissed=1{% endif %}">Previous</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+      <a class="btn btn-outline-info" href="?page={{ page_obj.next_page_number }}&amp;type={{ type_filter|urlencode }}&amp;severity={{ severity_filter }}&amp;device={{ device_query|urlencode }}&amp;sort={{ sort_by }}{% if include_idle %}&amp;include_idle=1{% endif %}{% if show_dismissed %}&amp;show_dismissed=1{% endif %}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+

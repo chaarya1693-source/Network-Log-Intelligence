@@ -19,6 +19,7 @@ urlpatterns = [
     path('evidence/<str:evidence_id>/', views.evidence_detail, name='evidence_detail'),
     path('evidence/verify/<str:evidence_id>/', views.verify_evidence, name='verify_evidence'),
     path('ai/', views.ai_analysis, name='ai_analysis'),
+    path('anomalies/', views.anomalous_events, name='anomalies'),
     path('ai/alerts/<str:alert_id>/review/', views.alert_review, name='alert_review'),
     path('ai/predictions/<str:prediction_id>/review/', views.prediction_review, name='prediction_review'),
     path('collectors/', views.collectors_management, name='collectors'),

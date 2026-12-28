@@ -36,7 +36,9 @@ collection_rules:
       poll_seconds: 10
       hash_max_mb: 100
   usb_monitoring:
-    polling_interval_seconds: 3.0
+    polling_interval_seconds: 1.5
+    event_debounce_seconds: 15.0
+    disconnect_miss_threshold: 2
     use_windows_event_log: true
     use_wmi_fallback: true
     authorized_devices: []
@@ -95,3 +97,12 @@ network_monitoring:
     http_body_retention_days: 7
     http_bodies_dir: "evidence/http_bodies"
     default_packet_limit: 10000
+
+ml:
+    window_seconds: 30
+    min_windows: 20
+    threshold_percentile: 99.0
+    ensemble_method: "mean"
+    ensemble_f1_floor: 0.2
+    models_dir: "ml/saved_models"
+    eval_report_path: "ml/reports/latest_eval.json"

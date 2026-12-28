@@ -72,27 +72,65 @@ def time_ordered_split_vectors(
     return X_tr, X_val, X_te
 
 
+def _is_active_window(feat_dict: dict) -> bool:
+    """Return True only when a window carries real network flow activity."""
+    return (
+        float((feat_dict or {}).get('flows_per_sec') or 0.0) > 0.0
+        or float((feat_dict or {}).get('bytes_per_sec') or 0.0) > 0.0
+    )
+
+
+def _trim_extreme_attack_spikes(X_tr: List[List[float]]) -> List[List[float]]:
+    """
+    Exclude extreme upper-tail flood/SYN bursts (>= p98) from the normal
+    training fit so pre-existing attack bursts in the DB do not poison the
+    unsupervised baseline. Only applied when enough rows exist.
+    """
+    if len(X_tr) < 50:
+        return X_tr
+    # Indices in WINDOW_FEATURE_NAMES: 0=flows_per_sec, 1=bytes_per_sec, 4=syn_count
+    def _p98(idx: int) -> float:
+        vals = sorted(r[idx] for r in X_tr if idx < len(r))
+        return vals[min(len(vals) - 1, int(len(vals) * 0.98))]
+
+    f_cap = _p98(0)
+    b_cap = _p98(1)
+    s_cap = _p98(4)
+    cleaned = [
+        r for r in X_tr
+        if r[0] <= f_cap and r[1] <= b_cap and r[4] <= s_cap
+    ]
+    return cleaned if len(cleaned) >= max(20, int(len(X_tr) * 0.8)) else X_tr
+
+
 def train_models_on_vectors(
     X_ordered: List[List[float]],
     scope_key: str,
     models_dir: Path,
     persist_db: bool = True,
+    threshold_percentile: float = 99.0,
 ) -> List[BaseAnomalyModel]:
-    """Fit all 5 models on X_train, tune thresholds on X_val, save & register ModelVersion."""
-    X_tr, X_val, _X_te = time_ordered_split_vectors(X_ordered)
+    """Fit all 5 models on cleaned X_train, tune thresholds on X_val (p99), save & register ModelVersion."""
+    X_tr_raw, X_val, _X_te = time_ordered_split_vectors(X_ordered)
+    X_tr = _trim_extreme_attack_spikes(X_tr_raw)
     version_tag = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     trained: List[BaseAnomalyModel] = []
 
     for cls in MODEL_CLASSES:
         model = cls(random_state=42)
         model.fit(X_tr)
-        th = model.set_threshold_from_validation(X_val, percentile=95.0)
+        th = model.set_threshold_from_validation(X_val, percentile=threshold_percentile)
         save_dir = models_dir / _safe_dir_key(scope_key) / model.model_name
         model.save(
             save_dir,
             feature_schema_version=WINDOW_SCHEMA_VERSION,
             model_version=f"{scope_key}:{version_tag}",
-            extra={'train_windows': len(X_tr), 'val_windows': len(X_val)},
+            extra={
+                'train_windows': len(X_tr),
+                'train_windows_trimmed': len(X_tr_raw) - len(X_tr),
+                'val_windows': len(X_val),
+                'threshold_percentile': threshold_percentile,
+            },
         )
         trained.append(model)
 
@@ -143,7 +181,7 @@ def train_live(
     from database_app.models import Device, DeviceWindow
 
     ml_cfg = _load_ml_config()
-    win_secs = int(ml_cfg.get('window_seconds', 10))
+    win_secs = int(ml_cfg.get('window_seconds', 30))
     min_win = int(min_windows if min_windows is not None else ml_cfg.get('min_windows', 20))
     out_root = models_dir or Path(ml_cfg.get('models_dir', 'ml/saved_models'))
 
@@ -156,21 +194,24 @@ def train_live(
 
     summary: Dict[str, dict] = {}
     all_windows = [
-        w for w in DeviceWindow.objects.filter(device__device_type='network_host').order_by('window_start')
-        if w.source_flow_ids
+        w for w in DeviceWindow.objects.filter(
+            device__device_type='network_host', window_seconds=win_secs
+        ).order_by('window_start')
+        if w.source_flow_ids and _is_active_window(w.features)
     ]
-    if not all_windows:
-        all_windows = list(DeviceWindow.objects.filter(device__device_type='network_host').order_by('window_start'))
     if not all_windows:
         return {'status': 'no_windows', 'trained_scopes': []}
 
-    # Always train/update _global baseline across all windows (chronological)
+    # Always train/update _global baseline across all active windows (chronological)
     global_vecs = [window_dict_to_vector(w.features) for w in all_windows]
     train_models_on_vectors(global_vecs, '_global', out_root, persist_db=persist_db)
-    summary['_global'] = {'windows': len(global_vecs), 'mode': 'global'}
+    summary['_global'] = {'windows': len(global_vecs), 'mode': 'global', 'window_seconds': win_secs}
 
     for dev in devices:
-        dev_wins = list(DeviceWindow.objects.filter(device=dev).order_by('window_start'))
+        dev_wins = [
+            w for w in DeviceWindow.objects.filter(device=dev, window_seconds=win_secs).order_by('window_start')
+            if _is_active_window(w.features)
+        ]
         if len(dev_wins) >= min_win:
             vecs = [window_dict_to_vector(w.features) for w in dev_wins]
             train_models_on_vectors(vecs, dev.device_id, out_root, persist_db=persist_db)

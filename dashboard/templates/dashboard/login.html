@@ -3,65 +3,1080 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In — Pramanex</title>
+  <title>Pramanex // Secure Enclave Access</title>
   {% load static %}
   <link href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap-icons/font/bootstrap-icons.min.css' %}" rel="stylesheet">
   <style>
-    body {
-      background: linear-gradient(135deg, #0A0E1A 0%, #1A1F35 50%, #0F172A 100%);
+    :root {
+      --bg-base: #04070E;
+      --accent: #14F1D9;
+      --accent-2: #9B6DFF;
+      --granted: #22E58B;
+      --breach: #FF2E4C;
+      --panel-bg: rgba(7, 13, 24, 0.86);
+      --border-dim: rgba(20, 241, 217, 0.22);
+      --text-main: #E8F3FC;
+      --text-dim: #7F97B8;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
       min-height: 100vh;
+      overflow: hidden;
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    body {
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #E2E8F0;
+      position: relative;
+      background:
+        radial-gradient(ellipse 65% 50% at 50% 50%, rgba(20, 241, 217, 0.08), transparent 68%),
+        radial-gradient(ellipse 55% 45% at 18% 85%, rgba(155, 109, 255, 0.08), transparent 65%),
+        linear-gradient(155deg, #03060C 0%, #070E1C 52%, #050912 100%);
+      transition: background 0.7s ease;
     }
-    .login-card {
+
+    /* Full-page Access Granted green gradient transformation */
+    body.state-granted {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(34, 229, 139, 0.32) 0%, rgba(10, 82, 52, 0.55) 45%, #02140D 100%),
+        linear-gradient(145deg, #021A10 0%, #063822 50%, #032116 100%);
+    }
+
+    /* Full-page Security Breach red blinking alarm */
+    body.state-breach {
+      animation: breach-bg-flash 0.55s ease-in-out infinite alternate;
+    }
+    @keyframes breach-bg-flash {
+      0% {
+        background:
+          radial-gradient(circle at 50% 50%, rgba(255, 46, 76, 0.24) 0%, rgba(45, 5, 12, 0.88) 60%, #120206 100%);
+      }
+      100% {
+        background:
+          radial-gradient(circle at 50% 50%, rgba(255, 46, 76, 0.48) 0%, rgba(76, 8, 20, 0.94) 55%, #1D0308 100%);
+      }
+    }
+
+    /* Interactive live network canvas */
+    #cyber-login-canvas {
+      position: fixed;
+      inset: 0;
       width: 100%;
-      max-width: 420px;
-      background: linear-gradient(135deg, #1E2439, #242942);
-      border: 1px solid rgba(0, 212, 255, 0.25);
-      border-radius: 14px;
-      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
     }
-    .brand-title {
+
+    /* Subtle CRT scanlines */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.014) 0px,
+        rgba(255, 255, 255, 0.014) 1px,
+        transparent 2px,
+        transparent 4px
+      );
+      opacity: 0.65;
+    }
+
+    /* Ambient vignette / alarm border */
+    .security-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.65);
+      transition: box-shadow 0.35s ease;
+    }
+    body.state-granted .security-vignette {
+      box-shadow: inset 0 0 140px rgba(34, 229, 139, 0.35);
+    }
+    body.state-breach .security-vignette {
+      animation: breach-border-blink 0.42s step-end infinite alternate;
+    }
+    @keyframes breach-border-blink {
+      0% { box-shadow: inset 0 0 110px rgba(255, 46, 76, 0.55), inset 0 0 0 3px rgba(255, 46, 76, 0.85); }
+      100% { box-shadow: inset 0 0 40px rgba(255, 46, 76, 0.15), inset 0 0 0 1px rgba(255, 46, 76, 0.25); }
+    }
+
+    /* Top & bottom telemetry HUD bars */
+    .hud-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      z-index: 4;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px;
+      font-size: 0.72rem;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      pointer-events: none;
+    }
+    .hud-bar-top { top: 0; }
+    .hud-bar-bottom { bottom: 0; }
+    .hud-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border: 1px solid rgba(20, 241, 217, 0.18);
+      background: rgba(5, 10, 20, 0.58);
+      border-radius: 4px;
+      backdrop-filter: blur(8px);
+    }
+    .hud-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+    body.state-granted .hud-dot {
+      background: var(--granted);
+      box-shadow: 0 0 10px var(--granted);
+    }
+    body.state-breach .hud-dot {
+      background: var(--breach);
+      box-shadow: 0 0 12px var(--breach);
+      animation: blink-fast 0.35s infinite alternate;
+    }
+    @keyframes blink-fast {
+      from { opacity: 1; }
+      to { opacity: 0.15; }
+    }
+
+    /* Main Split Vault Chamber */
+    .vault-stage {
+      position: relative;
+      z-index: 5;
+      width: 100vw;
+      height: 100vh;
+      perspective: 1400px;
+    }
+
+    .vault-chamber {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    /* Corner tactical brackets removed so screen blends seamlessly with mesh */
+    .corner {
+      display: none;
+    }
+
+    body.state-granted .vault-chamber {
+      border: 0;
+      box-shadow: none;
+    }
+
+    body.state-breach .vault-chamber {
+      border: 0;
+      box-shadow: none;
+      animation: breach-shake 0.42s ease;
+    }
+
+    @keyframes breach-shake {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-10px); }
+      36% { transform: translateX(9px); }
+      54% { transform: translateX(-7px); }
+      72% { transform: translateX(5px); }
+      88% { transform: translateX(-2px); }
+    }
+
+    /* INNER AUTH CONSOLE (revealed when vault doors split open) */
+    .auth-console {
+      position: absolute;
+      inset: 0;
+      padding: 40px clamp(28px, 6vw, 64px) 32px;
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      z-index: 2;
+      opacity: 0;
+      transform: scale(0.94);
+      transition: opacity 0.45s ease 0.2s, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.15s;
+    }
+    .vault-chamber.is-open .auth-console {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .brand-eyebrow {
+      font-size: 0.68rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--accent);
+      opacity: 0.85;
+    }
+    .brand-heading {
+      font-size: 1.55rem;
       font-weight: 700;
-      letter-spacing: 0.5px;
-      color: #00D4FF;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #F0F7FF 10%, var(--accent) 60%, var(--accent-2) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .auth-status-banner {
+      display: none;
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      border: 1px solid rgba(255, 46, 76, 0.65);
+      background: rgba(255, 46, 76, 0.14);
+      color: #FF8DA1;
+    }
+    body.state-breach .auth-status-banner,
+    .auth-status-banner.is-visible {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    body.state-breach .auth-status-banner {
+      animation: blink-fast 0.45s infinite alternate;
+    }
+
+    .cyber-label {
+      font-size: 0.68rem;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .cyber-input-wrap {
+      position: relative;
+      margin-bottom: 16px;
+    }
+    .cyber-input {
+      width: 100%;
+      padding: 11px 40px 11px 38px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 179, 214, 0.22);
+      background: rgba(4, 9, 18, 0.85);
+      color: var(--text-main);
+      font-size: 0.9rem;
+      letter-spacing: 0.6px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .cyber-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(20, 241, 217, 0.14), 0 0 18px rgba(20, 241, 217, 0.12);
+    }
+    body.state-breach .cyber-input {
+      border-color: rgba(255, 46, 76, 0.6);
+    }
+    .cyber-input-icon {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--accent);
+      font-size: 0.95rem;
+      opacity: 0.8;
+      pointer-events: none;
+    }
+    .pwd-toggle {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: 0;
+      color: var(--text-dim);
+      cursor: pointer;
+      padding: 4px;
+    }
+    .pwd-toggle:hover { color: var(--accent); }
+
+    .btn-handshake {
+      width: 100%;
+      padding: 12px 16px;
+      border: 1px solid rgba(20, 241, 217, 0.55);
+      border-radius: 7px;
+      background: linear-gradient(100deg, rgba(20, 241, 217, 0.22), rgba(155, 109, 255, 0.26));
+      color: #F2FCFF;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.22s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-handshake:hover:not(:disabled) {
+      border-color: var(--accent);
+      box-shadow: 0 0 26px rgba(20, 241, 217, 0.28);
+      transform: translateY(-1px);
+    }
+    .btn-handshake:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .console-footer {
+      margin-top: 18px;
+      font-size: 0.64rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: rgba(127, 151, 184, 0.72);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid rgba(148, 179, 214, 0.1);
+      padding-top: 12px;
+    }
+    .btn-reseal {
+      background: transparent;
+      border: 0;
+      color: var(--text-dim);
+      font-size: 0.64rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      padding: 0;
+    }
+    .btn-reseal:hover { color: var(--accent); }
+
+    /* SPLIT BLAST DOORS (feathered translucent halves blending into live mesh) */
+    .vault-door {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50%;
+      z-index: 6;
+      background: transparent;
+      transition: transform 0.85s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.6s ease;
+      pointer-events: none;
+    }
+    .vault-door-left {
+      left: 0;
+      background: linear-gradient(to left, rgba(20, 241, 217, 0.08) 0%, transparent 55%);
+      border-right: 1px solid rgba(20, 241, 217, 0.28);
+    }
+    .vault-door-right {
+      right: 0;
+      background: linear-gradient(to right, rgba(155, 109, 255, 0.08) 0%, transparent 55%);
+      border-left: 1px solid rgba(20, 241, 217, 0.28);
+    }
+    .vault-chamber.is-open .vault-door-left {
+      transform: translateX(-115vw);
+      opacity: 0;
+    }
+    .vault-chamber.is-open .vault-door-right {
+      transform: translateX(115vw);
+      opacity: 0;
+    }
+
+    /* Decorative seam hash lines on doors */
+    .door-stripe {
+      position: absolute;
+      height: 1px;
+      width: 75%;
+      background: linear-gradient(90deg, transparent, rgba(20, 241, 217, 0.32), transparent);
+      opacity: 0.65;
+    }
+    .vault-door-left .door-stripe:nth-child(1) { top: 22%; right: 0; }
+    .vault-door-left .door-stripe:nth-child(2) { top: 78%; right: 0; }
+    .vault-door-right .door-stripe:nth-child(1) { top: 22%; left: 0; }
+    .vault-door-right .door-stripe:nth-child(2) { top: 78%; left: 0; }
+
+    /* CENTER BIOMETRIC TRIGGER OVER THE SPLIT SEAM */
+    .biometric-gate {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      text-align: center;
+      transition: opacity 0.38s ease, transform 0.38s ease;
+    }
+    .vault-chamber.is-open .biometric-gate {
+      opacity: 0;
+      transform: scale(1.08);
+      pointer-events: none;
+    }
+
+    .gate-brand {
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: 3.5px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #F0F7FF, var(--accent) 60%, var(--accent-2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 4px;
+    }
+    .gate-sub {
+      font-size: 0.66rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 28px;
+    }
+
+    /* Interactive fingerprint scanner pad (clean large bi-fingerprint icon) */
+    .scanner-btn {
+      position: relative;
+      width: min(56vmin, 400px);
+      height: min(56vmin, 400px);
+      border-radius: 50%;
+      border: 1.5px solid rgba(20, 241, 217, 0.48);
+      background: radial-gradient(circle, rgba(20, 241, 217, 0.12) 0%, rgba(5, 11, 22, 0.9) 72%);
+      color: var(--accent);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+      box-shadow: 0 0 56px rgba(20, 241, 217, 0.16), inset 0 0 38px rgba(20, 241, 217, 0.12);
+      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+      overflow: hidden;
+    }
+    .scanner-btn:hover {
+      transform: scale(1.03);
+      border-color: var(--accent);
+      box-shadow: 0 0 72px rgba(20, 241, 217, 0.34), inset 0 0 46px rgba(20, 241, 217, 0.22);
+    }
+    .scanner-btn .fp-touch-svg {
+      width: 82%;
+      height: 82%;
+      display: block;
+      filter: drop-shadow(0 0 12px rgba(20, 241, 217, 0.42));
+      transition: filter 0.25s ease, transform 0.25s ease;
+    }
+    .scanner-btn .fp-touch-svg path {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2.35;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: stroke 0.25s ease;
+    }
+    .scanner-btn:hover .fp-touch-svg {
+      transform: scale(1.03);
+      filter: drop-shadow(0 0 18px rgba(20, 241, 217, 0.62));
+    }
+    .scanner-btn.is-scanning .fp-touch-svg {
+      filter: drop-shadow(0 0 22px rgba(34, 229, 139, 0.85));
+    }
+    .scanner-btn.is-scanning .fp-touch-svg path {
+      stroke: var(--granted);
+    }
+
+    /* Rotating outer orbital ring */
+    .scanner-ring {
+      position: absolute;
+      inset: -20px;
+      pointer-events: none;
+      border-radius: 50%;
+      border: 1.5px dashed rgba(20, 241, 217, 0.38);
+      animation: spin-slow 16s linear infinite;
+    }
+    .scanner-ring-outer {
+      position: absolute;
+      inset: -42px;
+      pointer-events: none;
+      border-radius: 50%;
+      border: 1.5px solid rgba(155, 109, 255, 0.24);
+      border-top-color: var(--accent-2);
+      border-bottom-color: var(--accent);
+      animation: spin-reverse 10s linear infinite;
+    }
+    @keyframes spin-slow { to { transform: rotate(360deg); } }
+    @keyframes spin-reverse { to { transform: rotate(-360deg); } }
+
+    .scanner-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 22px 0 48px;
+    }
+
+    /* Vertical laser scan beam */
+    .scan-laser {
+      position: absolute;
+      left: 10%;
+      right: 10%;
+      height: 3px;
+      top: 0;
+      border-radius: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), #FFFFFF, var(--accent), transparent);
+      box-shadow: 0 0 14px var(--accent), 0 0 28px var(--accent);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .scanner-btn.is-scanning .scan-laser {
+      opacity: 1;
+      animation: laser-sweep 0.72s ease-in-out forwards;
+    }
+    .scanner-btn.is-scanning {
+      border-color: var(--granted);
+      box-shadow: 0 0 55px rgba(34, 229, 139, 0.45), inset 0 0 30px rgba(34, 229, 139, 0.25);
+    }
+    @keyframes laser-sweep {
+      0% { top: 6%; }
+      50% { top: 88%; }
+      100% { top: 6%; }
+    }
+
+    .gate-prompt {
+      font-size: 0.76rem;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: var(--accent);
+      min-height: 1.2em;
+    }
+    .gate-hint {
+      font-size: 0.64rem;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-top: 8px;
+    }
+
+    /* RESULT OVERLAYS (Access Granted / Security Breach) */
+    .result-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+    .result-overlay.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .granted-overlay {
+      background: radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.22), rgba(2, 22, 14, 0.82) 72%);
+      backdrop-filter: blur(10px);
+    }
+    .granted-badge {
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--granted);
+      background: rgba(34, 229, 139, 0.16);
+      color: var(--granted);
+      font-size: 3.4rem;
+      box-shadow: 0 0 60px rgba(34, 229, 139, 0.55);
+      margin-bottom: 22px;
+      animation: pulse-granted 1.1s ease-in-out infinite;
+    }
+    @keyframes pulse-granted {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .granted-title {
+      font-size: clamp(1.8rem, 4vw, 2.7rem);
+      font-weight: 800;
+      letter-spacing: 6px;
+      text-transform: uppercase;
+      color: var(--granted);
+      text-shadow: 0 0 28px rgba(34, 229, 139, 0.65);
+    }
+    .granted-sub {
+      font-size: 0.78rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #A7F3D0;
+      margin-top: 10px;
+    }
+    .granted-progress {
+      width: min(320px, 80vw);
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(34, 229, 139, 0.18);
+      overflow: hidden;
+      margin-top: 22px;
+    }
+    .granted-progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #10B981, #22E58B, #99F6E4);
+      box-shadow: 0 0 14px var(--granted);
+      transition: width 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .granted-overlay.is-visible .granted-progress-bar {
+      width: 100%;
+    }
+
+    @media (max-width: 520px) {
+      .vault-stage { height: 470px; }
+      .auth-console { padding: 28px 22px 22px; }
+      .hud-bar { padding: 10px 12px; font-size: 0.62rem; }
     }
   </style>
 </head>
-<body>
-  <div class="login-card p-4">
-    <div class="text-center mb-4">
-      <i class="bi bi-shield-lock-fill" style="font-size:2.4rem;color:#00D4FF;"></i>
-      <h3 class="brand-title mt-2 mb-1">Pramanex</h3>
-      <p class="text-muted small mb-0">Authorized investigators only</p>
-    </div>
+<body class="{% if error_message %}state-breach{% endif %}">
+  <canvas id="cyber-login-canvas" aria-hidden="true"></canvas>
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="security-vignette" aria-hidden="true"></div>
 
-    {% if error_message %}
-      <div class="alert alert-danger small py-2" role="alert">{{ error_message }}</div>
-    {% endif %}
-
-    <form method="post" action="{% url 'login' %}" novalidate>
-      {% csrf_token %}
-      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-      <div class="mb-3">
-        <label for="id_username" class="form-label small text-muted">Username</label>
-        <input type="text" name="username" id="id_username" class="form-control" autocomplete="username" autofocus required>
-      </div>
-      <div class="mb-3">
-        <label for="id_password" class="form-label small text-muted">Password</label>
-        <input type="password" name="password" id="id_password" class="form-control" autocomplete="current-password" required>
-      </div>
-      <button type="submit" class="btn btn-info w-100 fw-semibold text-dark">
-        <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
-      </button>
-    </form>
-
-    <p class="text-muted text-center small mt-4 mb-0">
-      Sessions expire after 30 minutes of inactivity. Accounts lock temporarily after repeated failed attempts.
-    </p>
+  <!-- Top Telemetry Bar -->
+  <div class="hud-bar hud-bar-top">
+    <div class="hud-tag"><span class="hud-dot"></span><span id="hud-status-text">{% if error_message %}ALERT // BREACH ATTEMPT{% else %}ENCLAVE // SEALED{% endif %}</span></div>
+    <div class="hud-tag d-none d-sm-inline-flex">TLS 1.3 · ZERO-TRUST AUTH</div>
   </div>
+
+  <!-- Split Vault Stage -->
+  <div class="vault-stage">
+    <div class="vault-chamber {% if error_message %}is-open{% endif %}" id="vault-chamber">
+      <span class="corner corner-tl"></span>
+      <span class="corner corner-tr"></span>
+      <span class="corner corner-bl"></span>
+      <span class="corner corner-br"></span>
+
+      <!-- Inner Operator Authentication Console -->
+      <div class="auth-console" id="auth-console">
+        <div class="text-center mb-4">
+          <div class="brand-eyebrow mb-1"><i class="bi bi-shield-lock me-1"></i>Clearance Verification</div>
+          <div class="brand-heading">Pramanex</div>
+        </div>
+
+        <div class="auth-status-banner {% if error_message %}is-visible{% endif %}" id="auth-status-banner" role="alert">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <span id="auth-status-msg">{% if error_message %}SECURITY BREACH // INVALID CREDENTIALS{% endif %}</span>
+        </div>
+
+        <form method="post" action="{% url 'login' %}" id="login-form" novalidate>
+          {% csrf_token %}
+          {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+          <label for="id_username" class="cyber-label">
+            <span>Operator ID</span>
+            <span>[REQ]</span>
+          </label>
+          <div class="cyber-input-wrap">
+            <i class="bi bi-person-badge cyber-input-icon"></i>
+            <input type="text" name="username" id="id_username" class="cyber-input" placeholder="enter operator id" autocomplete="username" required>
+          </div>
+
+          <label for="id_password" class="cyber-label">
+            <span>Cipher Key</span>
+            <span>[ENCRYPTED]</span>
+          </label>
+          <div class="cyber-input-wrap">
+            <i class="bi bi-key cyber-input-icon"></i>
+            <input type="password" name="password" id="id_password" class="cyber-input" placeholder="enter passphrase" autocomplete="current-password" required>
+            <button type="button" class="pwd-toggle" id="pwd-toggle" title="Toggle visibility" aria-label="Toggle password visibility">
+              <i class="bi bi-eye" id="pwd-toggle-icon"></i>
+            </button>
+          </div>
+
+          <button type="submit" class="btn-handshake" id="submit-btn">
+            <i class="bi bi-terminal me-2"></i><span id="submit-label">Initiate Handshake</span>
+          </button>
+        </form>
+
+        <div class="console-footer">
+          <span>Session TTL: 30m · Lockout: 5 tries</span>
+          <button type="button" class="btn-reseal" id="reseal-btn"><i class="bi bi-lock me-1"></i>Reseal</button>
+        </div>
+      </div>
+
+      <!-- Left & Right Split Blast Doors -->
+      <div class="vault-door vault-door-left" aria-hidden="true">
+        <div class="door-stripe"></div>
+        <div class="door-stripe"></div>
+      </div>
+      <div class="vault-door vault-door-right" aria-hidden="true">
+        <div class="door-stripe"></div>
+        <div class="door-stripe"></div>
+      </div>
+
+      <!-- Biometric Scanner Trigger over seam -->
+      <div class="biometric-gate" id="biometric-gate">
+        <div class="gate-brand">Pramanex</div>
+        <div class="gate-sub">Digital Forensics &amp; Threat Enclave</div>
+
+        <div class="scanner-wrap">
+          <span class="scanner-ring-outer" aria-hidden="true"></span>
+          <span class="scanner-ring" aria-hidden="true"></span>
+          <button type="button" class="scanner-btn" id="scanner-btn" aria-label="Initialize biometric gate and open login console">
+            <svg class="fp-touch-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <defs>
+                <clipPath id="fp-touch-circle">
+                  <circle cx="50" cy="50" r="46"/>
+                </clipPath>
+              </defs>
+              <!-- Evenly spaced circular Touch-ID style ridges drawn fresh as crisp vector paths -->
+              <g clip-path="url(#fp-touch-circle)" transform="rotate(-10 50 50)">
+                <!-- Core loop (center) -->
+                <path d="M50 48 C50 61, 45 73, 35 84"/>
+                <path d="M44 50 C44 45, 47 42, 50 42 C54 42, 56 46, 56 52 C56 66, 50 79, 39 91"/>
+                <path d="M44 56 C44 62, 41 68, 36 73"/>
+
+                <!-- Ring 1 -->
+                <path d="M38 52 C38 41, 43 35, 50 35 C58 35, 62 42, 62 54 C62 69, 55 83, 44 95"/>
+                <path d="M38 59 C38 66, 35 72, 29 78"/>
+
+                <!-- Ring 2 -->
+                <path d="M32 51 C32 37, 40 29, 50 29 C61 29, 68 38, 68 54 C68 70, 61 85, 50 96"/>
+                <path d="M32 58 C32 67, 29 75, 22 83"/>
+
+                <!-- Ring 3 (with natural Touch-ID ridge break) -->
+                <path d="M26 48 C26 32, 37 22, 50 22 C63 22, 73 32, 74 48"/>
+                <path d="M74 55 C74 71, 67 86, 56 97"/>
+                <path d="M26 55 C26 67, 23 78, 15 88"/>
+
+                <!-- Ring 4 -->
+                <path d="M20 46 C20 27, 33 16, 49 16 C56 16, 63 18, 68 23"/>
+                <path d="M73 29 C78 35, 80 43, 80 54 C80 71, 73 86, 62 97"/>
+                <path d="M20 53 C20 67, 17 79, 9 90"/>
+
+                <!-- Ring 5 -->
+                <path d="M14 45 C14 23, 30 10, 49 10 C55 10, 61 11, 67 14"/>
+                <path d="M73 18 C82 26, 86 38, 86 54 C86 70, 80 84, 70 95"/>
+                <path d="M14 52 C14 66, 11 78, 4 88"/>
+
+                <!-- Ring 6 (outer crown + right/left edges) -->
+                <path d="M8 42 C9 19, 27 4, 49 4 C64 4, 77 10, 85 22"/>
+                <path d="M90 31 C92 38, 92 46, 92 55 C92 69, 87 82, 78 92"/>
+                <path d="M8 50 C8 63, 6 74, 1 83"/>
+
+                <!-- Ring 7 (outermost corners clipped smoothly by circle) -->
+                <path d="M17 4 C28 -1, 41 -2, 54 -1 C69 1, 82 9, 90 21"/>
+                <path d="M96 34 C99 48, 97 65, 89 80"/>
+                <path d="M2 38 C2 52, 1 65 -3 77"/>
+              </g>
+            </svg>
+            <span class="scan-laser" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <div class="gate-prompt" id="gate-prompt">Click Scanner to Unseal Vault</div>
+        <div class="gate-hint">Authorized Investigators Only · All Access Logged</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Telemetry Bar -->
+  <div class="hud-bar hud-bar-bottom">
+    <div class="hud-tag">Node: SEC-01</div>
+    <div class="hud-tag" id="login-clock">--:--:-- IST</div>
+  </div>
+
+  <!-- Access Granted Overlay -->
+  <div class="result-overlay granted-overlay" id="granted-overlay" aria-live="polite">
+    <div class="granted-badge"><i class="bi bi-shield-check"></i></div>
+    <div class="granted-title">Access Granted</div>
+    <div class="granted-sub">Identity Verified · Decrypting Forensic Telemetry Stream…</div>
+    <div class="granted-progress"><div class="granted-progress-bar"></div></div>
+  </div>
+
+  <script nonce="{{ request.csp_nonce }}">
+    (function () {
+      const body = document.body;
+      const chamber = document.getElementById('vault-chamber');
+      const scannerBtn = document.getElementById('scanner-btn');
+      const gatePrompt = document.getElementById('gate-prompt');
+      const hudStatusText = document.getElementById('hud-status-text');
+      const form = document.getElementById('login-form');
+      const usernameInput = document.getElementById('id_username');
+      const passwordInput = document.getElementById('id_password');
+      const submitBtn = document.getElementById('submit-btn');
+      const submitLabel = document.getElementById('submit-label');
+      const banner = document.getElementById('auth-status-banner');
+      const statusMsg = document.getElementById('auth-status-msg');
+      const resealBtn = document.getElementById('reseal-btn');
+      const pwdToggle = document.getElementById('pwd-toggle');
+      const pwdIcon = document.getElementById('pwd-toggle-icon');
+      const grantedOverlay = document.getElementById('granted-overlay');
+
+      // Live IST clock
+      function tickClock() {
+        const el = document.getElementById('login-clock');
+        if (el) {
+          el.textContent = new Date().toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata', hour12: false
+          }) + ' IST';
+        }
+      }
+      tickClock();
+      setInterval(tickClock, 1000);
+
+      // Open vault via biometric scan animation
+      let scanning = false;
+      function openVault() {
+        if (scanning || chamber.classList.contains('is-open')) return;
+        scanning = true;
+        scannerBtn.classList.add('is-scanning');
+        gatePrompt.textContent = 'Scanning Biometric Signature…';
+        hudStatusText.textContent = 'ENCLAVE // VERIFYING PRINT';
+
+        setTimeout(() => {
+          gatePrompt.textContent = 'Vault Unsealed — Enter Operator Credentials';
+          hudStatusText.textContent = 'ENCLAVE // AWAITING HANDSHAKE';
+          chamber.classList.add('is-open');
+          setTimeout(() => {
+            if (usernameInput) usernameInput.focus();
+            scanning = false;
+          }, 600);
+        }, 720);
+      }
+
+      if (scannerBtn) {
+        scannerBtn.addEventListener('click', openVault);
+      }
+
+      // Reseal doors back to biometric gate
+      if (resealBtn) {
+        resealBtn.addEventListener('click', () => {
+          body.classList.remove('state-breach');
+          banner.classList.remove('is-visible');
+          scannerBtn.classList.remove('is-scanning');
+          chamber.classList.remove('is-open');
+          gatePrompt.textContent = 'Click Scanner to Unseal Vault';
+          hudStatusText.textContent = 'ENCLAVE // SEALED';
+        });
+      }
+
+      // Password visibility toggle
+      if (pwdToggle && passwordInput) {
+        pwdToggle.addEventListener('click', () => {
+          const showing = passwordInput.type === 'text';
+          passwordInput.type = showing ? 'password' : 'text';
+          pwdIcon.className = showing ? 'bi bi-eye' : 'bi bi-eye-slash';
+        });
+      }
+
+      // Clear breach alarm when operator begins retrying
+      function calmBreachState() {
+        if (body.classList.contains('state-breach')) {
+          body.classList.remove('state-breach');
+          hudStatusText.textContent = 'ENCLAVE // AWAITING HANDSHAKE';
+        }
+      }
+      if (usernameInput) usernameInput.addEventListener('input', calmBreachState);
+      if (passwordInput) passwordInput.addEventListener('input', calmBreachState);
+
+      // Show breach alarm animation cleanly (re-trigger shake)
+      function triggerBreach(msg) {
+        body.classList.remove('state-granted', 'state-breach');
+        void chamber.offsetWidth;
+        body.classList.add('state-breach');
+        statusMsg.textContent = msg || 'SECURITY BREACH // UNAUTHORIZED CREDENTIALS';
+        banner.classList.add('is-visible');
+        hudStatusText.textContent = 'ALERT // SECURITY BREACH DETECTED';
+        submitBtn.disabled = false;
+        submitLabel.textContent = 'Retry Handshake';
+        if (passwordInput) {
+          passwordInput.value = '';
+          passwordInput.focus();
+        }
+      }
+
+      // Show green Access Granted state and smoothly redirect
+      function triggerGranted(redirectUrl) {
+        body.classList.remove('state-breach');
+        banner.classList.remove('is-visible');
+        body.classList.add('state-granted');
+        hudStatusText.textContent = 'ACCESS GRANTED // SESSION AUTHORIZED';
+        grantedOverlay.classList.add('is-visible');
+        setTimeout(() => {
+          window.location.href = redirectUrl || '/';
+        }, 1250);
+      }
+
+      // AJAX submit preserves Django CSRF, auth, and axes lockout
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          calmBreachState();
+          submitBtn.disabled = true;
+          submitLabel.textContent = 'Verifying Signature…';
+
+          const formData = new FormData(form);
+          try {
+            const resp = await fetch(form.getAttribute('action') || '/login/', {
+              method: 'POST',
+              body: formData,
+              headers: { 'X-Requested-With': 'XMLHttpRequest' },
+              credentials: 'same-origin',
+            });
+
+            const contentType = resp.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const data = await resp.json();
+              if (resp.ok && data.ok) {
+                triggerGranted(data.redirect_url);
+              } else {
+                triggerBreach(data.error || 'SECURITY BREACH // ACCESS DENIED');
+              }
+              return;
+            }
+
+            // If django-axes returned lockout HTML (e.g. HTTP 429), render it faithfully
+            if (resp.status === 429 || resp.status === 403) {
+              const html = await resp.text();
+              document.open();
+              document.write(html);
+              document.close();
+              return;
+            }
+
+            // Fallback for unexpected redirect/HTML response
+            if (resp.redirected) {
+              triggerGranted(resp.url);
+            } else {
+              triggerBreach('SECURITY BREACH // AUTHENTICATION REJECTED');
+            }
+          } catch (err) {
+            triggerBreach('LINK ERROR // UNABLE TO REACH AUTH ENCLAVE');
+          }
+        });
+      }
+
+      // Live Interactive Network Mesh Background Canvas
+      const canvas = document.getElementById('cyber-login-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let width = 0, height = 0, dpr = 1;
+      const nodes = [];
+      const NODE_COUNT = 54;
+      const MAX_DIST = 148;
+      const mouse = { x: -9999, y: -9999 };
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function seedNodes() {
+        nodes.length = 0;
+        for (let i = 0; i < NODE_COUNT; i++) {
+          nodes.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 0.42,
+            vy: (Math.random() - 0.5) * 0.42,
+            r: 1.4 + Math.random() * 1.4,
+          });
+        }
+      }
+
+      window.addEventListener('resize', () => { resize(); seedNodes(); });
+      window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true });
+      window.addEventListener('mouseleave', () => { mouse.x = -9999; mouse.y = -9999; });
+
+      function themeColors() {
+        if (body.classList.contains('state-granted')) {
+          return { line: '34, 229, 139', node: '110, 249, 184' };
+        }
+        if (body.classList.contains('state-breach')) {
+          return { line: '255, 46, 76', node: '255, 130, 148' };
+        }
+        return { line: '20, 241, 217', node: '155, 109, 255' };
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, width, height);
+        const colors = themeColors();
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (!prefersReduced) {
+            n.x += n.vx;
+            n.y += n.vy;
+            if (n.x < 0 || n.x > width) n.vx *= -1;
+            if (n.y < 0 || n.y > height) n.vy *= -1;
+          }
+
+          // Subtle magnetic drift toward cursor
+          const mdx = mouse.x - n.x;
+          const mdy = mouse.y - n.y;
+          const md = Math.hypot(mdx, mdy);
+          if (md < 180 && md > 1) {
+            ctx.strokeStyle = `rgba(${colors.line}, ${((1 - md / 180) * 0.28).toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(n.x, n.y);
+            ctx.lineTo(mouse.x, mouse.y);
+            ctx.stroke();
+          }
+
+          for (let j = i + 1; j < nodes.length; j++) {
+            const m = nodes[j];
+            const dist = Math.hypot(n.x - m.x, n.y - m.y);
+            if (dist < MAX_DIST) {
+              const alpha = (1 - dist / MAX_DIST) * 0.2;
+              ctx.strokeStyle = `rgba(${colors.line}, ${alpha.toFixed(3)})`;
+              ctx.lineWidth = 0.85;
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(m.x, m.y);
+              ctx.stroke();
+            }
+          }
+
+          ctx.fillStyle = `rgba(${colors.node}, 0.65)`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (!prefersReduced) requestAnimationFrame(draw);
+      }
+
+      resize();
+      seedNodes();
+      draw();
+    })();
+  </script>
 </body>
 </html>
