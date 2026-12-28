@@ -1,6 +1,6 @@
 # Repository Audit Notes
 
-Active architecture audit summary for ForensicsOS:
+Active architecture audit summary for Pramanex:
 
 - **Collectors**: Network (`dpkt` bidirectional flows + rolling `tshark`), File (`watchdog` recent downloads/creations and deletions), and USB (Windows CIM/Event Log and Linux `pyudev`).
 - **Evidence Vault**: `evidence/vault.py` maintains immutable copies, SHA-256 verification, `HashRecord`, and `CustodyEntry` logs.

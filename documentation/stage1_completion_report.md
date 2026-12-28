@@ -1,6 +1,6 @@
 # Stage 1 Completion Report
 
-**Project Title:** HPC-Accelerated AI-Enhanced Digital Forensics and Behavioral Analysis System  
+**Project Title:** Pramanex  
 **Stage:** Stage 1 — Network Logs and Activity Timeline  
 **Date of Completion:** November 10, 2026  
 **Status:** **Fully Implemented, Verified & Documented**  

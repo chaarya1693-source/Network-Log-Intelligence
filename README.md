@@ -1,4 +1,4 @@
-# Live Network & File Monitoring Platform
+# Pramanex — Live Network & File Monitoring Platform
 
 A Django 6 / SQLite live network and file monitoring platform with an immutable evidence vault, unsupervised AI anomaly detection, and a web dashboard.
 

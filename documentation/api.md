@@ -1,4 +1,4 @@
-# ForensicsOS JSON API Reference
+# Pramanex JSON API Reference
 
 All endpoints under `/api/` return `application/json`.
 

@@ -1,6 +1,6 @@
 """
 forensics_core/settings.py
-Django settings for ForensicsOS Live Network & File Monitoring Platform
+Django settings for Pramanex Live Network & File Monitoring Platform
 
 Environment variables (all read from .env or shell):
   DJANGO_SECRET_KEY       Required in production (DEBUG=False), falls back to insecure dev key

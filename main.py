@@ -83,7 +83,7 @@ def run_django_server(host: str = '127.0.0.1', port: int = 8000):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='ForensicsOS Collector & Dashboard Orchestrator')
+    parser = argparse.ArgumentParser(description='Pramanex Collector & Dashboard Orchestrator')
     parser.add_argument('--collectors', default='file',
                         help='Comma-separated: usb,file,network')
     parser.add_argument('--port', type=int, default=8000, help='Django server port (default: 8000)')
@@ -96,7 +96,7 @@ def main():
     collector_names = [c.strip().lower() for c in args.collectors.split(',')]
     config = load_config()
 
-    logger.info("=== ForensicsOS Starting ===")
+    logger.info("=== Pramanex Starting ===")
     logger.info(f"Collectors: {collector_names}")
     logger.info(f"Dashboard: http://{args.host}:{args.port}/")
     logger.info(f"API:       http://{args.host}:{args.port}/api/")

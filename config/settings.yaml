@@ -1,8 +1,8 @@
 # config/settings.yaml
-# Central Configuration File for Sudarshanchakra
+# Central Configuration File for Pramanex
 
 project:
-  name: "Sudarshanchakra"
+  name: "Pramanex"
   version: "2.0.0"
   timezone: "Asia/Kolkata"
   utc_preservation: true

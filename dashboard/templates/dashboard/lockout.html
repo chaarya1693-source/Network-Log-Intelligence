@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Access Temporarily Locked — ForensicsOS</title>
+  <title>Access Temporarily Locked — Pramanex</title>
   {% load static %}
   <link href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap-icons/font/bootstrap-icons.min.css' %}" rel="stylesheet">
@@ -16,6 +17,7 @@
       justify-content: center;
       color: #E2E8F0;
     }
+
     .lockout-card {
       width: 100%;
       max-width: 440px;
@@ -26,6 +28,7 @@
     }
   </style>
 </head>
+
 <body>
   <div class="lockout-card p-4 text-center">
     <i class="bi bi-exclamation-octagon-fill text-danger" style="font-size:2.6rem;"></i>
@@ -37,4 +40,5 @@
     <a href="{% url 'login' %}" class="btn btn-outline-info btn-sm">Return to Sign In</a>
   </div>
 </body>
+
 </html>

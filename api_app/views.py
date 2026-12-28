@@ -1,5 +1,5 @@
 """
-api_app/views.py -- JSON API views for ForensicsOS dashboard and external clients.
+api_app/views.py -- JSON API views for Pramanex dashboard and external clients.
 All endpoints return application/json.
 
 Authentication

@@ -1,5 +1,5 @@
 """
-database_app/models.py -- Core ORM models for ForensicsOS.
+database_app/models.py -- Core ORM models for Pramanex.
 """
 import uuid
 from django.db import models

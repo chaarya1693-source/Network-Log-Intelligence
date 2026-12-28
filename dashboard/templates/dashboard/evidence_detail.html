@@ -1,12 +1,14 @@
 {% extends "dashboard/base.html" %}
-{% block title %}{{ ev.evidence_id }} — ForensicsOS{% endblock %}
+{% block title %}{{ ev.evidence_id }} — Pramanex{% endblock %}
 {% block content %}
 <div class="page-header d-flex align-items-center justify-content-between">
   <div>
     <h2 class="mb-1 fw-bold" style="color:#00D4FF;"><code>{{ ev.evidence_id }}</code> — {{ ev.original_filename }}</h2>
-    <p class="mb-0 text-muted">Type: {{ ev.evidence_type }} | Size: {{ ev.file_size }} bytes | Verified: {{ ev.is_verified }}</p>
+    <p class="mb-0 text-muted">Type: {{ ev.evidence_type }} | Size: {{ ev.file_size }} bytes | Verified: {{
+      ev.is_verified }}</p>
   </div>
-  <a href="/evidence/verify/{{ ev.evidence_id }}/" class="btn btn-sm btn-outline-success"><i class="bi bi-shield-check me-1"></i>Verify Integrity</a>
+  <a href="/evidence/verify/{{ ev.evidence_id }}/" class="btn btn-sm btn-outline-success"><i
+      class="bi bi-shield-check me-1"></i>Verify Integrity</a>
 </div>
 
 <div class="stat-card p-3 mb-4">
@@ -21,7 +23,15 @@
     <div class="stat-card p-3 h-100">
       <h6 class="mb-3" style="color:#7C3AED;">Chain of Custody ({{ custody|length }})</h6>
       <table class="table table-sm forensic-table mb-0">
-        <thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Result</th><th>Detail</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Action</th>
+            <th>Actor</th>
+            <th>Result</th>
+            <th>Detail</th>
+          </tr>
+        </thead>
         <tbody>
           {% for c in custody %}
           <tr>
@@ -32,7 +42,9 @@
             <td><small>{{ c.detail|truncatechars:80 }}</small></td>
           </tr>
           {% empty %}
-          <tr><td colspan="5" class="text-muted">No custody entries yet.</td></tr>
+          <tr>
+            <td colspan="5" class="text-muted">No custody entries yet.</td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
@@ -40,4 +52,3 @@
   </div>
 </div>
 {% endblock %}
-
