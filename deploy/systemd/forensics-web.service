@@ -1,5 +1,5 @@
 [Unit]
-Description=ForensicsOS Web Dashboard and API (Gunicorn)
+Description=Aarya's Web Dashboard and API (Gunicorn)
 After=network.target
 
 [Service]

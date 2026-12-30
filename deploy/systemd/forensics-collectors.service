@@ -1,5 +1,5 @@
 [Unit]
-Description=ForensicsOS Stage 1 Collectors (File, USB, Network, Android)
+Description=Aarya's Stage 1 Collectors (File, USB, Network, Android)
 After=network.target systemd-udevd.service
 
 [Service]
